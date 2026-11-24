@@ -1,0 +1,50 @@
+name: anime_app
+description: "A personal anime streaming app (AniList + extension repos)."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  google_fonts: ^9.0.0
+  http: ^1.6.0
+  material_ui: ^1.11.1
+  shared_preferences: ^2.5.6
+  # Extension engine (runs Aniyomi / Mangayomi / CloudStream / Sora repos).
+  # Our own pinned copy in D:\AnimeApp\vendor, so it never changes under us.
+  # Upstream: github.com/aayush2622/DartotsuExtensionBridge @ 32ebcba (2026-11-25)
+  dartotsu_extension_bridge:
+    path: ../vendor/DartotsuExtensionBridge
+  cached_network_image: ^4.0.7
+  dynamic_color: ^2.1.0
+  flutter_web_auth_2: ^6.1.0
+  flutter_secure_storage: ^11.2.0
+  path_provider: ^2.1.6
+
+# The engine pulls two packages straight from GitHub; use our local copies.
+dependency_overrides:
+  # github.com/aayush2622/flutter_qjs @ dartotsu-ios-exedir-fix (6f7e8de)
+  flutter_qjs:
+    path: ../vendor/flutter_qjs
+  # github.com/kodjodevf/epubx.dart @ dev (c8203a4)
+  epubx:
+    path: ../vendor/epubx
+  # pub.dev install_plugin 2.1.0, fixed to build with current Android tools.
+  install_plugin:
+    path: ../vendor/install_plugin
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    # Subtitle font for the player (libass gets none from Android).
+    - assets/fonts/
+    # What runs Aniyomi and CloudStream sources (see lib/engine/runtimes.dart).
+    - assets/runtimes/
