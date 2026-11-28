@@ -1,0 +1,154 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+
+import '../../../Extensions/DownloadablePlugin.dart';
+import '../../../Extensions/ExtensionBridge.dart';
+import '../../../Extensions/ExtensionSettings.dart';
+import '../../../Network/MClient.dart';
+import '../../../Settings/KvStore.dart';
+import '../../../dartotsu_extension_bridge.dart';
+import '../../Shared/JvmBackend.dart';
+import '../../Shared/AndroidApkInstallMixin.dart';
+import '../../Shared/TachiyomiRepo.dart';
+import '../IReaderIcons.dart';
+import '../IReaderSourceMethods.dart';
+import 'Models/Source.dart';
+
+class IReaderExtensions extends Extension
+    with
+        JvmBackend,
+        AndroidJvmBackend,
+        TachiyomiRepoBackend,
+        AndroidApkInstallMixin {
+  @override
+  Set<RepoFormat> get repoFormats => const {RepoFormat.iReader};
+
+  @override
+  String get id => 'ireader';
+
+  @override
+  String get name => 'IReader';
+
+  @override
+  bool get supportsAnime => false;
+
+  @override
+  bool get supportsManga => false;
+
+  @override
+  String get icon =>
+      "packages/dartotsu_extension_bridge/assets/images/ireader.svg";
+
+  @override
+  (Type, SourceMethods Function(Source)) get sourceMethodFactories => (
+    ISource,
+    (source) =>
+        IReaderSourceMethods(source as ISource, MethodChannelBridge(platform)),
+  );
+  final _client = MClient.init();
+
+  @override
+  http.Client get repoClient => _client;
+
+  @override
+  Future<List<Source>> fetchRepo(Repo repo, ItemType type) async =>
+      withIreaderIcons(await super.fetchRepo(repo, type), repo.url, repoClient);
+
+  @override
+  List<Source> Function((Uint8List body, String repoUrl, ItemType type))
+  get parseIndexIsolate => _parseExtensions;
+  @override
+  DownloadablePlugin plugin = IReaderPlugin();
+
+  @override
+  @override
+  final platform = const MethodChannel('ireaderExtensionBridge');
+
+  @override
+  String get installPrivateKey => 'ireaderInstallPrivate';
+
+  @override
+  String get androidExtensionsDirName => 'ireader-extensions';
+
+  @override
+  Future<void> fetchInstalledNovelExtensions() async {
+    await super.fetchInstalledNovelExtensions();
+
+    novel.installed.value = await _loadInstalled(
+      'getInstalledNovelExtensions',
+      ItemType.novel,
+    );
+  }
+
+  @override
+  Future<void> fetchNovelExtensions() async {
+    await super.fetchNovelExtensions();
+    novel.available.value = await fetchExtensions(ItemType.novel);
+  }
+
+  @override
+  Set<String> get schemes => {"ireader"};
+
+  @override
+  void handleSchemes(Uri uri) {
+    final url = uri.queryParameters["url"];
+    if (url != null && url.isNotEmpty) {
+      addRepo(url, ItemType.novel);
+    }
+  }
+
+  @override
+  List<ExtensionSetting> settings(BuildContext context) {
+    return [
+      ExtensionSetting(
+        name: "Install Extensions Privately",
+        description:
+            "Install extensions in a private directory (extensions won't be visible to other apps)",
+        type: ExtensionSettingType.switchType,
+        isChecked: getVal('ireaderInstallPrivate') ?? false,
+        onSwitchChange: (value) => setVal('ireaderInstallPrivate', value),
+        icon: Icons.lock_outline,
+      ),
+    ];
+  }
+
+  Future<List<Source>> _loadInstalled(String method, ItemType type) =>
+      loadInstalledAndroidSources(method, type, ISource.fromJson);
+
+  static List<ISource> _parseExtensions(
+    (Uint8List body, String repoUrl, ItemType itemType) args,
+  ) => parseTachiyomiIndexBytes<ISource>(
+    args.$1,
+    args.$2,
+    args.$3,
+    prefixes: const {'ireader: ': ItemType.novel},
+    unprefixedType: ItemType.novel,
+    factory: _sourceFromEntry,
+  );
+
+  static ISource _sourceFromEntry(TachiyomiRepoEntry e) => ISource(
+    id: e.id,
+    name: e.name,
+    pkgName: e.pkgName,
+    apkName: e.apkName,
+    lang: e.lang,
+    version: e.version,
+    isNsfw: e.isNsfw,
+    itemType: e.itemType,
+    repo: e.repo,
+    iconUrl: e.iconUrl,
+    apkUrlOverride: e.apkUrl,
+    jarUrl: e.jarUrl,
+  );
+}
+
+class IReaderPlugin extends DownloadablePlugin {
+  @override
+  String get name => "ireaderAndroid";
+
+  @override
+  String get fileName => "ireaderAndroid-plugin.apk";
+}

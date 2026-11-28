@@ -1,0 +1,222 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import 'package:http/http.dart' as http;
+
+import '../../Extensions/Extensions.dart';
+import '../../Extensions/RepoGuard.dart';
+import '../../Extensions/SourceMethods.dart';
+import '../../Logger.dart';
+import '../../Models/Source.dart';
+import '../../Network/MClient.dart';
+import '../Shared/JsonRepoBackend.dart';
+import '../Shared/SimpleInstalledSourceStore.dart';
+import 'LegadoSourceMethods.dart';
+import 'Models/LegadoSource.dart';
+
+class LegadoExtensions extends Extension
+    with SimpleInstalledSourceStore<LegadoSource>, JsonRepoBackend {
+  static final _client = MClient.init();
+
+  @override
+  http.Client get repoClient => _client;
+
+  @override
+  List<Source> Function((String body, String repoUrl, ItemType type))
+  get parseRepoIsolate => _parseExtensions;
+
+  @override
+  Set<RepoFormat> get repoFormats => const {RepoFormat.legado};
+
+  @override
+  Duration get repoTimeout => const Duration(seconds: 20);
+
+  @override
+  String get id => 'legado';
+
+  @override
+  String get name => 'Legado';
+
+  @override
+  String get icon =>
+      "packages/dartotsu_extension_bridge/assets/images/legado.png";
+
+  @override
+  bool get supportsAnime => false;
+
+  @override
+  bool get supportsManga => false;
+
+  @override
+  (Type, SourceMethods Function(Source)) get sourceMethodFactories =>
+      (LegadoSource, (source) => LegadoSourceMethods(source as LegadoSource));
+
+  @override
+  LegadoSource Function(Map<String, dynamic>) get sourceFromJson =>
+      LegadoSource.fromJson;
+
+  @override
+  Future<void> fetchNovelExtensions() async {
+    await super.fetchNovelExtensions();
+    novel.available.value = await fetchExtensions(ItemType.novel);
+  }
+
+  @override
+  Future<void> fetchInstalledNovelExtensions() async {
+    await super.fetchInstalledNovelExtensions();
+    novel.installed.value = loadInstalled(ItemType.novel);
+  }
+
+  static List<Source> _parseExtensions(
+    (String body, String repoUrl, ItemType itemType) args,
+  ) {
+    final (body, repoUrl, itemType) = args;
+    if (itemType != ItemType.novel) return const [];
+    try {
+      final decoded = jsonDecode(body);
+      Iterable<dynamic> raw;
+      if (decoded is List) {
+        raw = decoded;
+      } else if (decoded is Map && decoded['sources'] is List) {
+        raw = decoded['sources'] as List;
+      } else if (decoded is Map && decoded['data'] is List) {
+        raw = decoded['data'] as List;
+      } else if (decoded is Map && decoded['bookSourceList'] is List) {
+        raw = decoded['bookSourceList'] as List;
+      } else if (decoded is Map) {
+        raw = [decoded];
+      } else {
+        return const [];
+      }
+
+      final seen = <String>{};
+      final out = <Source>[];
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final s = LegadoSource.fromLegadoJson(
+          Map<String, dynamic>.from(item),
+          repoUrl: repoUrl,
+        );
+        if ((s.bookSourceUrl ?? '').isEmpty) continue;
+        if (s.id != null && !seen.add(s.id!)) continue;
+        out.add(s);
+      }
+      return out;
+    } catch (e) {
+      debugPrint('Failed to parse Legado repo $repoUrl: $e');
+      return const [];
+    }
+  }
+
+  @override
+  Stream<double> installSource(Source source) {
+    return progressStream((_) async {
+      try {
+        const type = ItemType.novel;
+        final s = source is LegadoSource
+            ? source
+            : LegadoSource.fromJson(source.toJson());
+
+        final list = loadInstalled(type)..removeWhere((e) => e.id == s.id);
+        list.add(s);
+        saveInstalled(list, type);
+        state(type).installed.value = List.unmodifiable(list);
+
+        final avail = state(type).available;
+        avail.value = avail.value.where((e) => e.id != s.id).toList();
+        detectUpdates(state(type).rawAvailable.value, type);
+      } catch (e) {
+        Logger.log('Failed to install Legado source ${source.id}: $e');
+        rethrow;
+      }
+    });
+  }
+
+  @override
+  Future<void> uninstallSource(Source source) async {
+    try {
+      const type = ItemType.novel;
+      final list = loadInstalled(type)..removeWhere((e) => e.id == source.id);
+      saveInstalled(list, type);
+      state(type).installed.value = List.unmodifiable(list);
+
+      final installedIds = list.map((e) => e.id).toSet();
+      state(type).available.value = List.unmodifiable(
+        state(
+          type,
+        ).rawAvailable.value.where((e) => !installedIds.contains(e.id)),
+      );
+      detectUpdates(state(type).rawAvailable.value, type);
+    } catch (e) {
+      Logger.log('Failed to uninstall Legado source ${source.id}: $e');
+    }
+  }
+
+  @override
+  Stream<double> updateSource(Source source) {
+    return progressStream((_) async {
+      const type = ItemType.novel;
+      final remote = state(type).rawAvailable.value.firstWhere(
+        (e) => e.id == source.id,
+        orElse: () => source,
+      );
+      final fresh = remote is LegadoSource
+          ? remote
+          : LegadoSource.fromJson(remote.toJson());
+
+      final list = loadInstalled(type);
+      final i = list.indexWhere((e) => e.id == source.id);
+      if (i == -1) return;
+      fresh.hasUpdate = false;
+      list[i] = fresh;
+      saveInstalled(list, type);
+      state(type).installed.value = List.unmodifiable(list);
+    });
+  }
+
+  @override
+  void detectUpdates(List<Source> available, ItemType type) {
+    if (type != ItemType.novel) return;
+    final installed = loadInstalled(type);
+    if (installed.isEmpty || available.isEmpty) return;
+
+    final repoMap = {for (final s in available) s.id: s};
+    var changed = false;
+
+    for (var i = 0; i < installed.length; i++) {
+      final inst = installed[i];
+      final repo = repoMap[inst.id];
+      if (repo == null) continue;
+
+      if (compareVersions(repo.version ?? '0', inst.version ?? '0') > 0) {
+        installed[i] = inst
+          ..hasUpdate = true
+          ..versionLast = repo.version;
+        changed = true;
+      } else if (inst.hasUpdate == true) {
+        installed[i] = inst..hasUpdate = false;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      saveInstalled(installed, type);
+      state(type).installed.value = List.unmodifiable(installed);
+    }
+  }
+
+  @override
+  Set<String> get schemes => {'legado', 'yuedu'};
+
+  @override
+  void handleSchemes(Uri uri) {
+    final url =
+        uri.queryParameters['src'] ??
+        uri.queryParameters['url'] ??
+        uri.queryParameters['data'];
+    if (url != null && url.isNotEmpty) {
+      addRepo(url, ItemType.novel);
+    }
+  }
+}
