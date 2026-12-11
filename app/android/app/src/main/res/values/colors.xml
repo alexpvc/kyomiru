@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Kyomiru's colors (lib/brand.dart). -->
+    <color name="kyomiru_graphite">#17181B</color>
+    <color name="kyomiru_bone">#D9D4CA</color>
+    <color name="kyomiru_crimson">#A8545B</color>
+</resources>
