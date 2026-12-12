@@ -1,0 +1,26 @@
+# Kyomiru on GitHub: only the app and its pinned engine copies go up.
+# Everything else in D:\AnimeApp (tools, caches, notes, test files) stays here.
+/*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/.github/
+!/app/
+!/vendor/
+
+# The pinned copies keep their upstream history locally, renamed so git
+# doesn't treat them as separate projects.
+/vendor/*/.upstream-git/
+
+# Build leftovers and local machine files
+build/
+.dart_tool/
+.gradle/
+local.properties
+*.iml
+.idea/
+
+# Never upload signing keys or passwords
+*.jks
+*.keystore
+key.properties
