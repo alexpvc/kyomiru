@@ -2,36 +2,95 @@
   <img src=".github/assets/banner.png" alt="Kyomiru" width="100%">
 </p>
 
-<p align="center"><b>Anime and manga in one app, from the sources you choose.</b></p>
+<p align="center">
+  <b>Anime and manga in one app, from the sources you choose.</b>
+</p>
 
-## What it is
+<p align="center">
+  <img alt="Android 7.0+" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
+  <img alt="Built with Flutter" src="https://img.shields.io/badge/Flutter-3.50-02569B?style=flat-square&logo=flutter&logoColor=white">
+  <img alt="License: GPLv3" src="https://img.shields.io/badge/License-GPLv3-A8545B?style=flat-square">
+  <img alt="Status: preview" src="https://img.shields.io/badge/Status-preview-8C8880?style=flat-square">
+</p>
 
-Kyomiru is an Android app for watching anime and reading manga. It doesn't come with any content of its own: you add the extension repositories you want, and the app finds shows and chapters through them.
+<p align="center">
+  <a href="../../releases/latest">
+    <img alt="Download the latest APK" src="https://img.shields.io/badge/Download-APK-A8545B?style=for-the-badge&logo=android&logoColor=white">
+  </a>
+</p>
 
-- **Your own sources:** paste a repository link and install its extensions. Aniyomi, Mangayomi, CloudStream and Sora repositories all work.
-- **Watch:** a full player with quality and server choice, subtitles, phone gestures, skip intro, auto-play next and picture-in-picture.
-- **Read:** a manga reader with page and long-strip modes.
-- **Library:** your own categories, continue watching, history, downloads for offline viewing, and new-episode alerts.
-- **AniList:** log in to keep your progress in sync.
-- **Backup:** save everything to one file and restore it on a new phone.
+---
+
+## About
+
+Kyomiru is an Android app for watching anime and reading manga. It ships with no content of its own: you add the extension repositories you want, and Kyomiru finds shows, episodes and chapters through them. Your library, progress and history stay on your phone.
+
+<!-- SCREENSHOTS -->
+
+## Features
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Your own sources</h3>
+      Paste a repository link and install its extensions. Aniyomi, Mangayomi, CloudStream and Sora repositories all work, with per-source settings, one-tap updates and a warning when a source stops working.
+    </td>
+    <td width="50%" valign="top">
+      <h3>A real player</h3>
+      Server and quality choice, styled subtitles, swipe for brightness and volume, double-tap to skip, skip intro, auto-play next and picture-in-picture.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>Manga reader</h3>
+      Page-by-page or long strip, right-to-left, zoom, and it opens where you stopped.
+    </td>
+    <td valign="top">
+      <h3>Library</h3>
+      Your own categories, continue watching, history, sorting and filters, plus alerts when a new episode of a show you're watching comes out.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>Downloads</h3>
+      Queue episodes for offline viewing, pause and resume, Wi-Fi only, sub or dub, and your own download folder.
+    </td>
+    <td valign="top">
+      <h3>AniList and backup</h3>
+      Log in to AniList to keep progress in sync, and save everything to one backup file to move to a new phone.
+    </td>
+  </tr>
+</table>
 
 ## Install
 
-Download the latest `.apk` from [Releases](../../releases) and open it on your phone. Android will ask you to allow installing apps from your browser or file manager the first time.
+1. Download the latest `.apk` from [Releases](../../releases/latest).
+2. Open it on your phone. The first time, Android asks you to allow installs from your browser or file manager.
+3. In Kyomiru, open **Settings › Repositories** and add the repository links you want to use.
 
-## Building
+Updates install over the old version and keep everything.
 
-Flutter app in [`app/`](app). The extension engine and other pinned packages are in [`vendor/`](vendor) (see its README for what was changed).
+## Building from source
+
+Kyomiru is a Flutter app in [`app/`](app). The extension engine and a few other packages are pinned in [`vendor/`](vendor); its README lists what was changed in each copy.
+
+```sh
+cd app
+flutter pub get
+flutter build apk --release
+```
 
 ## Credits
 
 - [DartotsuExtensionBridge](https://github.com/aayush2622/DartotsuExtensionBridge) by aayush2622: the extension engine.
 - [flutter_qjs](https://github.com/aayush2622/flutter_qjs), [epubx](https://github.com/kodjodevf/epubx.dart) and [install_plugin](https://pub.dev/packages/install_plugin): pinned in [`vendor/`](vendor).
 - [Unbounded](https://github.com/googlefonts/unbounded) by the Unbounded Project Authors: the name font.
-- Every other package's license is listed in the app under Settings › About › Open-source licenses.
+- Every other package's license is listed in the app under **Settings › About › Open-source licenses**.
 
 ## License
 
-GPLv3, because Kyomiru includes the [DartotsuExtensionBridge](https://github.com/aayush2622/DartotsuExtensionBridge) engine, whose license (UPL, based on GPLv3) requires apps built on it to share their source. See [LICENSE](LICENSE). The name font, Unbounded, is under the SIL Open Font License ([app/assets/fonts/unbounded_license.txt](app/assets/fonts/unbounded_license.txt)).
+Kyomiru is licensed under the [GNU GPLv3](LICENSE), because it includes the DartotsuExtensionBridge engine, whose license (UPL, built on GPLv3) requires apps that use it to share their source. The Unbounded font is under the [SIL Open Font License](app/assets/fonts/unbounded_license.txt).
 
-Kyomiru doesn't host, store or distribute any videos or images. Everything comes from the extensions you choose to install.
+## Disclaimer
+
+Kyomiru doesn't host, store or distribute any videos or images. Everything comes from the third-party extensions you choose to install, and Kyomiru has no control over them.
