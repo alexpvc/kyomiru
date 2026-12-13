@@ -16,10 +16,13 @@ enum SkipKind {
 }
 
 class SkipSpan {
-  const SkipSpan(this.kind, this.start, this.end);
+  const SkipSpan(this.kind, this.start, this.end, {this.videoLength});
   final SkipKind kind;
   final Duration start;
   final Duration end;
+
+  /// How long the video was for the person who entered these times.
+  final Duration? videoLength;
 
   @override
   String toString() => '${kind.name} $start–$end';
@@ -41,13 +44,14 @@ List<SkipSpan> parseSkipTimes(String body) {
       };
       final i = r['interval'];
       if (kind == null || i is! Map) continue;
-      final s = i['startTime'], e = i['endTime'];
+      final s = i['startTime'], e = i['endTime'], l = r['episodeLength'];
       if (s is! num || e is! num || e <= s) continue;
       spans.add(
         SkipSpan(
           kind,
-          Duration(milliseconds: (s * 1000).round()),
-          Duration(milliseconds: (e * 1000).round()),
+          _ms(s),
+          _ms(e),
+          videoLength: l is num && l > 0 ? _ms(l) : null,
         ),
       );
     }
@@ -55,6 +59,65 @@ List<SkipSpan> parseSkipTimes(String body) {
   } catch (_) {
     return const [];
   }
+}
+
+Duration _ms(num seconds) => Duration(milliseconds: (seconds * 1000).round());
+
+/// Whether [s] can be right for a video of [length]. AniSkip is filled in
+/// by hand and some entries are plainly wrong, like an ending in the middle
+/// of the episode.
+bool plausibleSpan(SkipSpan s, Duration length) {
+  // Entries made on a slightly longer video may run a little past the end.
+  if (s.start < Duration.zero ||
+      s.start >= length ||
+      s.end > length + const Duration(seconds: 30)) {
+    return false;
+  }
+  const longestSong = Duration(minutes: 4);
+  return switch (s.kind) {
+    // Openings and recaps come in the first part of an episode.
+    SkipKind.intro => s.start < length * 0.4 && s.end - s.start <= longestSong,
+    SkipKind.recap => s.start < length * 0.4,
+    // Endings close it, at most a preview comes after them.
+    SkipKind.ending => s.end >= length * 0.75 && s.end - s.start <= longestSong,
+  };
+}
+
+/// Whether AniSkip's answer for this video length can be used as it is.
+bool trustworthy(List<SkipSpan> matched, Duration length) =>
+    matched.isNotEmpty && matched.every((s) => plausibleSpan(s, length));
+
+/// Picks the times to use for a video of [length].
+///
+/// [matched] is AniSkip's answer for this video length. If any part of it
+/// is impossible, the whole answer is suspect (one person's wrong entries
+/// tend to come together) and [overall], the most-voted times for the
+/// episode, is used instead: only entries made on a video within half a
+/// minute of this one's length, so they line up. Overlapping parts are
+/// dropped, and ends are kept inside the video.
+List<SkipSpan> chooseSkips(
+  List<SkipSpan> matched,
+  List<SkipSpan> overall,
+  Duration length,
+) {
+  final picked = trustworthy(matched, length)
+      ? matched
+      : overall.where(
+          (s) =>
+              s.videoLength != null &&
+              (s.videoLength! - length).abs() <= const Duration(seconds: 30) &&
+              plausibleSpan(s, length),
+        );
+  final kept = <SkipSpan>[];
+  for (final s in picked.toList()..sort((a, b) => a.start.compareTo(b.start))) {
+    if (kept.isNotEmpty && s.start < kept.last.end) continue;
+    kept.add(
+      s.end > length
+          ? SkipSpan(s.kind, s.start, length, videoLength: s.videoLength)
+          : s,
+    );
+  }
+  return kept;
 }
 
 /// The span you're in at [position], if there's still more than a second
@@ -88,24 +151,35 @@ class SkipTimes {
     try {
       final mal = await _malId(aniListId);
       if (mal == null) return const [];
-      final types = [
-        'op',
-        'ed',
-        'mixed-op',
-        'mixed-ed',
-        'recap',
-      ].map((t) => 'types%5B%5D=$t').join('&');
-      final url = Uri.parse(
-        'https://api.aniskip.com/v2/skip-times/$mal/${episode.round()}'
-        '?$types&episodeLength=${length.inSeconds}',
-      );
-      final res = await http.get(url).timeout(const Duration(seconds: 10));
-      // 404 means nobody has added times for this episode yet.
-      return res.statusCode == 200 ? parseSkipTimes(res.body) : const [];
+      final ep = episode.round();
+      // AniSkip picks the times entered on videos about this long.
+      final matched = await _ask(mal, ep, length.inSeconds);
+      // 0 asks for the most-voted times, whatever the video length.
+      final overall = trustworthy(matched, length)
+          ? const <SkipSpan>[]
+          : await _ask(mal, ep, 0);
+      return chooseSkips(matched, overall, length);
     } catch (e) {
       debugPrint('SkipTimes: $e');
       return const [];
     }
+  }
+
+  static Future<List<SkipSpan>> _ask(int mal, int episode, int seconds) async {
+    final types = [
+      'op',
+      'ed',
+      'mixed-op',
+      'mixed-ed',
+      'recap',
+    ].map((t) => 'types%5B%5D=$t').join('&');
+    final url = Uri.parse(
+      'https://api.aniskip.com/v2/skip-times/$mal/$episode'
+      '?$types&episodeLength=$seconds',
+    );
+    final res = await http.get(url).timeout(const Duration(seconds: 10));
+    // 404 means nobody has added times for this episode yet.
+    return res.statusCode == 200 ? parseSkipTimes(res.body) : const [];
   }
 
   static Future<int?> _malId(int aniListId) async {
