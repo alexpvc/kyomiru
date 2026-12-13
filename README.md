@@ -137,12 +137,11 @@ flutter build apk --release
 
 - [DartotsuExtensionBridge](https://github.com/aayush2622/DartotsuExtensionBridge) by aayush2622: the extension engine.
 - [flutter_qjs](https://github.com/aayush2622/flutter_qjs), [epubx](https://github.com/kodjodevf/epubx.dart) and [install_plugin](https://pub.dev/packages/install_plugin): pinned in [`vendor/`](vendor).
-- [Unbounded](https://github.com/googlefonts/unbounded) by the Unbounded Project Authors: the name font.
 - Every other package's license is listed in the app under **Settings › About › Open-source licenses**.
 
 ## License
 
-Kyomiru is licensed under the [GNU GPLv3](LICENSE), because it includes the DartotsuExtensionBridge engine, whose license (UPL, built on GPLv3) requires apps that use it to share their source. The Unbounded font is under the [SIL Open Font License](app/assets/fonts/unbounded_license.txt).
+Kyomiru is licensed under the [GNU GPLv3](LICENSE), because it includes the DartotsuExtensionBridge engine, whose license (UPL, built on GPLv3) requires apps that use it to share their source.
 
 ## Disclaimer
 
