@@ -30,7 +30,7 @@ class Backup {
     'subtitle_scale', 'anilist_sync_progress', 'anilist_sync_per_show',
     'librarySort',
     // Profile (the AniList login itself stays out)
-    'profile_name', 'profile_picture',
+    'profile_name', 'profile_picture', 'stats',
     'episodeAlerts',
     'browse_lang',
     'browse_manga_lang',

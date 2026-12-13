@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app_settings.dart';
 import 'data/anilist_account.dart';
 import 'data/profile.dart';
+import 'data/stats.dart';
 import 'data/downloads.dart';
 import 'data/episode_alerts.dart';
 import 'data/history.dart';
@@ -40,6 +41,7 @@ Future<void> main() async {
   EpisodeAlerts.start();
   if (AppSettings.episodeAlerts.value) unawaited(EpisodeAlerts.askPermission());
   await History.instance.load();
+  await Stats.instance.load(); // after History: the first run starts from it
   Downloads.instance = Downloads(PhoneDownloader());
   await Downloads.instance.load();
   // Start the extension engine in the background; the UI doesn't wait for it.

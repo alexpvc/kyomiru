@@ -7,6 +7,7 @@ import '../engine/repo_info.dart';
 import 'anime.dart';
 import 'library.dart';
 import 'playback.dart';
+import 'stats.dart';
 
 /// One episode you played, and how far you got.
 class HistoryItem {
@@ -140,6 +141,7 @@ class History extends ChangeNotifier {
       position: position,
       duration: duration,
     );
+    Stats.instance.played(item.key, position, now: item.at, flush: flush);
     _put(item, flush: flush);
   }
 
@@ -153,18 +155,17 @@ class History extends ChangeNotifier {
     DateTime? now,
   }) {
     if (pages <= 0) return;
-    _put(
-      HistoryItem(
-        anime: anime,
-        url: chapter.url,
-        name: chapter.name,
-        number: chapter.number,
-        at: now ?? DateTime.now(),
-        page: page,
-        pages: pages,
-      ),
-      flush: flush,
+    final item = HistoryItem(
+      anime: anime,
+      url: chapter.url,
+      name: chapter.name,
+      number: chapter.number,
+      at: now ?? DateTime.now(),
+      page: page,
+      pages: pages,
     );
+    Stats.instance.read(item.key, page, now: item.at, flush: flush);
+    _put(item, flush: flush);
   }
 
   void _put(HistoryItem item, {required bool flush}) {

@@ -10,6 +10,7 @@ import '../widgets/backup_section.dart';
 import '../widgets/download_location.dart';
 import '../widgets/layout.dart';
 import 'repos_section.dart';
+import 'stats_screen.dart';
 
 /// Repositories (kept by the extension engine), appearance, player, about.
 class SettingsScreen extends StatefulWidget {
@@ -34,6 +35,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           children: [
             _SectionHeader('Profile'),
             const ProfileTile(),
+            ListTile(
+              leading: const Icon(Icons.insights_rounded),
+              title: const Text('Stats'),
+              subtitle: const Text('Shows, episodes, hours, chapters, pages'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const StatsScreen()),
+              ),
+            ),
             _SectionHeader('Linked accounts'),
             const LinkedAccounts(),
             const Divider(height: 32),
