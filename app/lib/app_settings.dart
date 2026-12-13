@@ -63,7 +63,7 @@ class AppSettings {
     episodeAlerts.addListener(
       () => _prefs.setBool('episodeAlerts', episodeAlerts.value),
     );
-    adultSources.value = _prefs.getBool('adultSources') ?? true;
+    adultSources.value = _prefs.getBool('adultSources') ?? false;
     adultSources.addListener(
       () => _prefs.setBool('adultSources', adultSources.value),
     );
@@ -97,7 +97,7 @@ class AppSettings {
   static set quality(String value) => _prefs.setString('quality', value);
 
   /// Allow sources marked 18+ in Browse and in searches. Saved.
-  static final adultSources = ValueNotifier<bool>(true);
+  static final adultSources = ValueNotifier<bool>(false);
 
   /// Quality to download: Best, 1080p, 720p or 480p.
   static String get downloadQuality =>

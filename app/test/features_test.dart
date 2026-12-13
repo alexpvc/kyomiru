@@ -404,13 +404,13 @@ void main() {
     expect(state.matchable().map((x) => x.name), ['AnimePahe', 'HiAnime']);
   });
 
-  test('the 18+ switch is on until you turn it off, and is kept', () async {
+  test('the 18+ switch is off until you turn it on, and is kept', () async {
     await fresh();
-    expect(AppSettings.adultSources.value, isTrue);
-    AppSettings.adultSources.value = false;
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool('adultSources'), isFalse);
+    expect(AppSettings.adultSources.value, isFalse);
     AppSettings.adultSources.value = true;
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('adultSources'), isTrue);
+    AppSettings.adultSources.value = false;
   });
 
   group('servers kept for a while', () {
