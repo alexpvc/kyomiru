@@ -24,7 +24,7 @@
     <!-- usesCleartextTraffic: many extension video servers still use plain
          http://, which Android blocks by default. Aniyomi and Dartotsu allow it too. -->
     <application
-        android:label="Kyomiru"
+        android:label="@string/app_name"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">
