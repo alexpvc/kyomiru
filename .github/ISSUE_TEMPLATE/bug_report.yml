@@ -1,0 +1,53 @@
+name: Report a bug
+description: Something in Kyomiru doesn't work the way it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please check the [open issues](https://github.com/alexpvc/kyomiru/issues) first, in case someone already reported it.
+
+        **Problems with one source** (a show won't load, no episodes, a broken video link) usually come from that source's extension, not from Kyomiru. Report those to whoever makes the extension.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Tell us what went wrong, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      description: The steps, one per line.
+      placeholder: |
+        1. Open a show
+        2. Tap an episode
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Kyomiru version
+      description: In Settings › About.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+      placeholder: "Pixel 8, Android 15"
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source (if it matters)
+      description: The name of the source you were using, if the problem happens with one source only.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or anything else
+      description: You can drag pictures or a short screen recording in here.

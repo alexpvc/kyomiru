@@ -73,11 +73,55 @@ Kyomiru is an Android app for watching anime and reading manga. It ships with no
 
 ## Install
 
-1. Download the latest `.apk` from [Releases](../../releases/latest).
+1. Download the latest `.apk` from [Releases](../../releases/latest). Most phones want the one ending in **`arm64-v8a`**; pick **`armeabi-v7a`** only for an older 32-bit phone.
 2. Open it on your phone. The first time, Android asks you to allow installs from your browser or file manager.
 3. In Kyomiru, open **Settings › Repositories** and add the repository links you want to use.
 
 Updates install over the old version and keep everything.
+
+## FAQ
+
+<details>
+<summary><b>Where do I get sources?</b></summary>
+<br>
+Kyomiru doesn't include, host or recommend any. It works with repositories made for Aniyomi, Mangayomi, CloudStream and Sora: if you have a repository link, paste it in <b>Settings › Repositories</b> and install the extensions you want from it.
+</details>
+
+<details>
+<summary><b>A show won't load, or an episode won't play.</b></summary>
+<br>
+That usually comes from the source, not from Kyomiru: sites change and extensions break. On the show's page, tap <b>Change</b> next to the source name to try another one, and update your extensions in <b>Settings › Repositories</b>. If every source fails the same way, please <a href="../../issues/new/choose">report a bug</a>.
+</details>
+
+<details>
+<summary><b>Do I need an account?</b></summary>
+<br>
+No. Kyomiru works on its own. Linking AniList is optional and keeps your progress in sync with it.
+</details>
+
+<details>
+<summary><b>Where is my data kept?</b></summary>
+<br>
+On your phone only. Kyomiru has no servers of its own and collects nothing. It talks to the sources you add, to AniList for show details (and your list, if you link it), and to AniSkip for skip-intro times. <b>Settings › Backup</b> saves everything to one file you keep.
+</details>
+
+<details>
+<summary><b>How do I update?</b></summary>
+<br>
+Download the newer <code>.apk</code> from <a href="../../releases/latest">Releases</a> and open it. It installs over the old version and keeps your library, progress and settings.
+</details>
+
+<details>
+<summary><b>Is there an iPhone or PC version?</b></summary>
+<br>
+Not yet. Kyomiru is Android only for now.
+</details>
+
+<details>
+<summary><b>Is it free?</b></summary>
+<br>
+Yes. No ads, no subscriptions, and the full source code is here.
+</details>
 
 ## Building from source
 
