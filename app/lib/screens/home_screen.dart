@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../widgets/note.dart';
 import '../app_settings.dart';
+import '../brand.dart';
 import '../data/anilist.dart';
 import '../data/anilist_account.dart';
 import '../data/history.dart';
@@ -718,44 +719,60 @@ class _BannerCarouselState extends State<_BannerCarousel> {
   }
 }
 
-/// Page title plus search and the account button (your AniList avatar later).
+/// The Kyomiru name, then the Anime/Manga switch with search and the
+/// account button.
 class _Header extends StatelessWidget {
   const _Header({required this.theme});
 
   final ThemeData theme;
 
+  static const _logo = 34.0;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 16, 4),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Expanded(child: KindTitle()),
-          if (!AppSettings.manga.value)
-            IconButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const DownloadsScreen(),
-                ),
-              ),
-              icon: const Icon(Icons.download_rounded),
-              tooltip: 'Downloads',
-            ),
-          IconButton(
-            onPressed: () => Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const HistoryScreen())),
-            icon: const Icon(Icons.history_rounded),
-            tooltip: 'History',
+          // The K's stem sits a quarter in from its box; shift it so the stem
+          // lines up with "Anime" below.
+          Transform.translate(
+            offset: const Offset(-_logo * 0.25, 0),
+            child: const KyomiruLogo(size: _logo),
           ),
-          IconButton(
-            onPressed: () => Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const SearchScreen())),
-            icon: const Icon(Icons.search_rounded),
-            tooltip: 'Search',
-          ),
-          const AccountButton(),
+          _row(context),
         ],
       ),
+    );
+  }
+
+  Widget _row(BuildContext context) {
+    return Row(
+      children: [
+        const Expanded(child: KindTitle()),
+        if (!AppSettings.manga.value)
+          IconButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const DownloadsScreen()),
+            ),
+            icon: const Icon(Icons.download_rounded),
+            tooltip: 'Downloads',
+          ),
+        IconButton(
+          onPressed: () => Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const HistoryScreen())),
+          icon: const Icon(Icons.history_rounded),
+          tooltip: 'History',
+        ),
+        IconButton(
+          onPressed: () => Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const SearchScreen())),
+          icon: const Icon(Icons.search_rounded),
+          tooltip: 'Search',
+        ),
+        const AccountButton(),
+      ],
     );
   }
 }
