@@ -4,8 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Everything you'd hate to lose, in one file you keep: library, categories,
-/// history, reading and watching positions, chosen sources, settings, repos
-/// and which extensions you installed.
+/// history, reading and watching positions, your profile name, chosen
+/// sources, settings, repos and which extensions you installed.
 ///
 /// Left out on purpose: the AniList login (kept in the phone's locked
 /// store), downloads (the videos stay on the phone that has them), and the
@@ -29,6 +29,8 @@ class Backup {
     'swipeHintSeen', 'onlyDownloaded', 'onlyUnwatched', 'subtitle_choice',
     'subtitle_scale', 'anilist_sync_progress', 'anilist_sync_per_show',
     'librarySort',
+    // Profile (the AniList login itself stays out)
+    'profile_name', 'profile_picture',
     'episodeAlerts',
     'browse_lang',
     'browse_manga_lang',

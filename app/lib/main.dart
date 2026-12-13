@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_settings.dart';
 import 'data/anilist_account.dart';
+import 'data/profile.dart';
 import 'data/downloads.dart';
 import 'data/episode_alerts.dart';
 import 'data/history.dart';
@@ -31,6 +32,7 @@ Future<void> main() async {
   await AppSettings.load(); // read saved settings before the first frame
   await Library.instance.load();
   await AniListAccount.instance.load();
+  await Profile.instance.load();
   await SourceLinks.load();
   await Playback.load();
   await Reading.load();

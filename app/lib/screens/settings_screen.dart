@@ -5,7 +5,6 @@ import '../brand.dart';
 import '../data/downloads.dart';
 import '../data/episode_alerts.dart';
 import '../data/reading.dart';
-import '../data/anilist_account.dart';
 import '../widgets/account.dart';
 import '../widgets/backup_section.dart';
 import '../widgets/download_location.dart';
@@ -33,58 +32,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: ListView(
           padding: EdgeInsets.only(bottom: bottomClearance(context)),
           children: [
-            _SectionHeader('Account'),
-            ListenableBuilder(
-              listenable: AniListAccount.instance,
-              builder: (context, _) {
-                final account = AniListAccount.instance;
-                final user = account.user;
-                return Column(
-                  children: [
-                    ListTile(
-                      leading: const AccountAvatar(),
-                      title: Text(user?.name ?? 'AniList'),
-                      subtitle: Text(
-                        user != null
-                            ? 'Logged in to AniList'
-                            : AniListAccount.supported
-                            ? 'Not logged in'
-                            : 'Log in on the phone',
-                      ),
-                      trailing: !AniListAccount.supported
-                          ? null
-                          : user == null
-                          ? FilledButton(
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(64, 36),
-                              ),
-                              onPressed: () => logInToAniList(context),
-                              child: const Text('Log in'),
-                            )
-                          : TextButton(
-                              onPressed: account.logout,
-                              child: const Text('Log out'),
-                            ),
-                    ),
-                    if (user != null)
-                      ValueListenableBuilder<bool>(
-                        valueListenable: account.syncProgress,
-                        builder: (context, on, _) => SwitchListTile(
-                          secondary: const Icon(Icons.sync_rounded),
-                          title: const Text('Sync progress to AniList'),
-                          subtitle: const Text(
-                            'Default for every show. Change it for one show with the sync '
-                            'button on its page. Your library and categories always stay '
-                            'on this phone.',
-                          ),
-                          value: on,
-                          onChanged: (v) => account.syncProgress.value = v,
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
+            _SectionHeader('Profile'),
+            const ProfileTile(),
+            _SectionHeader('Linked accounts'),
+            const LinkedAccounts(),
             const Divider(height: 32),
             _SectionHeader('Notifications'),
             ValueListenableBuilder(
