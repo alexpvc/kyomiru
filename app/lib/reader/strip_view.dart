@@ -40,6 +40,11 @@ class _StripViewState extends State<StripView> {
   final _centre = GlobalKey();
   late final _keys = [for (var i = 0; i < widget.count; i++) GlobalKey()];
 
+  /// Height over width of the pages loaded so far, so a page that comes
+  /// back on screen has its real size straight away.
+  final _shapes = <int, double>{};
+  static const _guess = 1.4;
+
   double _scale = 1;
   double _x = 0;
   int _fingers = 0;
@@ -151,8 +156,32 @@ class _StripViewState extends State<StripView> {
     return false;
   }
 
-  Widget _page(int i) =>
-      PagePicture(key: _keys[i], page: i, file: widget.file, sharpness: 1.5);
+  /// A page that loads after you've scrolled past it grows from its
+  /// placeholder to its real height. Below the screen that changes nothing
+  /// you see, but above it it would push the strip down, which made fast
+  /// scrolling shake. So the scroll position moves along by the same amount.
+  /// Pages before the first one grow upwards already.
+  void _grew(int i, double shape) {
+    final before = _shapes[i] ?? _guess;
+    _shapes[i] = shape;
+    if (i < widget.start || shape == before || !_scroll.hasClients) return;
+    final page = _keys[i].currentContext?.findRenderObject() as RenderBox?;
+    final strip = context.findRenderObject() as RenderBox?;
+    if (page == null || !page.hasSize || !page.attached) return;
+    if (strip == null || !strip.hasSize) return;
+    final top = page.localToGlobal(Offset.zero).dy;
+    if (top >= strip.localToGlobal(Offset.zero).dy) return;
+    _scroll.position.correctBy(page.size.width * shape - page.size.height);
+  }
+
+  Widget _page(int i) => PagePicture(
+    key: _keys[i],
+    page: i,
+    file: widget.file,
+    sharpness: 1.5,
+    placeholderShape: _shapes[i] ?? _guess,
+    onShape: (shape) => _grew(i, shape),
+  );
 
   @override
   Widget build(BuildContext context) {

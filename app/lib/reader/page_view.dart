@@ -18,6 +18,7 @@ class PagePicture extends StatefulWidget {
     required this.file,
     this.placeholderShape = 1.4,
     this.sharpness = 2,
+    this.onShape,
   });
 
   final int page;
@@ -28,6 +29,10 @@ class PagePicture extends StatefulWidget {
 
   /// How far you can zoom before it gets soft.
   final double sharpness;
+
+  /// Told the page's real height over width once it has loaded, just
+  /// before it takes that size.
+  final void Function(double shape)? onShape;
 
   @override
   State<PagePicture> createState() => _PagePictureState();
@@ -46,7 +51,9 @@ class _PagePictureState extends State<PagePicture> {
   Future<void> _load() async {
     try {
       final f = await widget.file(widget.page);
-      if (mounted) setState(() => _file = f);
+      if (!mounted) return;
+      widget.onShape?.call(f.shape);
+      setState(() => _file = f);
     } catch (e) {
       if (mounted) setState(() => _problem = e);
     }

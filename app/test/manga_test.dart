@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -15,7 +16,9 @@ import 'package:anime_app/data/source_links.dart';
 import 'package:anime_app/engine/downloader_stub.dart';
 import 'package:anime_app/engine/repo_info.dart';
 import 'package:anime_app/reader/page_store.dart';
+import 'package:anime_app/reader/page_view.dart';
 import 'package:anime_app/reader/reader_native.dart';
+import 'package:anime_app/reader/strip_view.dart';
 import 'package:anime_app/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -333,6 +336,57 @@ void main() {
       expect(PageStore.keyOf(src('M'), ch(2), 0), isNot(a));
       expect(PageStore.keyOf(src('N'), ch(1), 0), isNot(a));
     });
+  });
+
+  testWidgets('long strip: a page loading above the screen does not move it', (
+    tester,
+  ) async {
+    final waits = [for (var i = 0; i < 6; i++) Completer<PageFile>()];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StripView(
+            count: 6,
+            start: 0,
+            file: (i) => waits[i].future,
+            end: const SizedBox(),
+            onPage: (_) {},
+            onTap: () {},
+            onMove: () {},
+            onPastEnd: () {},
+          ),
+        ),
+      ),
+    );
+    Finder page(int i) => find.byWidgetPredicate(
+      (w) => w is PagePicture && w.page == i,
+      skipOffstage: false,
+    );
+    // Scrolled past page 1 while it was still loading.
+    tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position
+        .jumpTo(1100);
+    await tester.pump();
+    var top = tester.getTopLeft(page(1)).dy;
+    expect(tester.getBottomLeft(page(0)).dy, lessThan(0));
+    // It turns out to be a tall manhwa page.
+    waits[0].complete(PageFile([PagePiece(File('none/0'), 100, 500)]));
+    await tester.pump();
+    await tester.pump();
+    expect(tester.getTopLeft(page(1)).dy, moreOrLessEquals(top));
+    expect(tester.getSize(page(0)).height, moreOrLessEquals(720 * 5.0));
+    // A page below the screen just grows.
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+    scroll.position.jumpTo(scroll.position.pixels + 300);
+    await tester.pump();
+    top = tester.getTopLeft(page(1)).dy;
+    final third = tester.getTopLeft(page(2)).dy;
+    waits[2].complete(PageFile([PagePiece(File('none/2'), 100, 300)]));
+    await tester.pump();
+    await tester.pump();
+    expect(tester.getTopLeft(page(1)).dy, moreOrLessEquals(top));
+    expect(tester.getTopLeft(page(2)).dy, moreOrLessEquals(third));
   });
 
   group('reader', () {
