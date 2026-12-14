@@ -1,0 +1,164 @@
+# Builds Kyomiru, signs it with the release key and puts it on GitHub Releases.
+#
+# Two ways to start it:
+#   - Push a tag like v0.1.1  -> a public release named after the tag.
+#   - "Run workflow" button   -> a hidden draft release, for testing.
+# The signing key lives in the "release" environment's secrets. Once the repo
+# is public, that environment also makes every run wait for alexpvc's Approve.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: release
+    env:
+      # SHA-256 of the release certificate (the one Kyomiru 0.1.0 shipped with).
+      # The build stops if the APK is signed with anything else, so an update
+      # can never come out that refuses to install over the user's app.
+      CERT_SHA256: 8a39d85011a39e64e12ef9881cf9e294123d1c1c420d3216279e5700d89ab31a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags and history, for the release notes
+
+      - name: Work out the version
+        id: ver
+        run: |
+          version=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' app/pubspec.yaml)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+            if [ "$tag" != "v$version" ]; then
+              echo "::error::Tag $tag doesn't match pubspec.yaml version $version"
+              exit 1
+            fi
+            draft=false
+          else
+            tag="v$version-test.$GITHUB_RUN_NUMBER"
+            draft=true
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
+          echo "Building $tag (draft: $draft)"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            app/android/*.gradle*
+            app/android/app/*.gradle*
+            app/android/gradle/wrapper/gradle-wrapper.properties
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+          pub-cache: true
+
+      - name: Get packages
+        working-directory: app
+        run: flutter pub get
+
+      - name: Put the signing key in place
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::The signing secrets are missing from the release environment"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kyomiru.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/kyomiru.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=kyomiru"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+          } > app/android/key.properties
+
+      - name: Build the APKs
+        working-directory: app
+        # Only the two phone types we publish: skips the x86_64 build.
+        run: flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kyomiru.jks" app/android/key.properties
+
+      - name: Check the signature and name the files
+        run: |
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          mkdir out
+          for abi in arm64-v8a armeabi-v7a; do
+            src="app/build/app/outputs/flutter-apk/app-$abi-release.apk"
+            dst="out/Kyomiru-${{ steps.ver.outputs.tag }}-$abi.apk"
+            got=$("$apksigner" verify --print-certs "$src" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+            if [ "$got" != "$CERT_SHA256" ]; then
+              echo "::error::$abi APK is signed with the wrong key ($got)"
+              exit 1
+            fi
+            cp "$src" "$dst"
+          done
+          (cd out && sha256sum *.apk > SHA256SUMS)
+          cat out/SHA256SUMS
+
+      - name: Write the release notes
+        run: |
+          tag="${{ steps.ver.outputs.tag }}"
+          notes=".github/release-notes/$tag.md"
+          if [ -f ".github/release-notes/v${{ steps.ver.outputs.version }}.md" ]; then
+            notes=".github/release-notes/v${{ steps.ver.outputs.version }}.md"
+          fi
+          if [ -f "$notes" ]; then
+            cp "$notes" notes.md
+          else
+            # No hand-written notes: list the changes since the last release.
+            prev=$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-test*' HEAD^ 2>/dev/null || true)
+            range=${prev:+$prev..}HEAD
+            {
+              echo "## Kyomiru ${{ steps.ver.outputs.version }}"
+              echo
+              echo "### 🌟 What's new"
+              git log --no-merges --format="- %s ([%h](https://github.com/$GITHUB_REPOSITORY/commit/%H))" $range
+            } > notes.md
+          fi
+          v="${{ steps.ver.outputs.tag }}"
+          cat >> notes.md <<EOF
+
+          ### 📥 Which file do I download?
+          | File | For |
+          |---|---|
+          | **Kyomiru-$v-arm64-v8a.apk** | Almost every phone from 2017 onwards. **Pick this one if you're not sure.** |
+          | **Kyomiru-$v-armeabi-v7a.apk** | Older 32-bit phones only |
+
+          It installs over your current Kyomiru and keeps your library, progress and settings.
+          EOF
+          cat notes.md
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ steps.ver.outputs.tag }}"
+          args=(--title "Kyomiru ${tag#v}" --notes-file notes.md --target "$GITHUB_SHA")
+          if [ "${{ steps.ver.outputs.draft }}" = true ]; then
+            args+=(--draft --prerelease)
+          fi
+          gh release create "$tag" out/* "${args[@]}"
