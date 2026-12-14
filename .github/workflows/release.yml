@@ -139,14 +139,14 @@ jobs:
             {
               echo "## Kyomiru ${{ steps.ver.outputs.version }}"
               echo
-              echo "### 🌟 What's new"
+              echo "### What's new"
               git log --no-merges --format="- %s ([%h](https://github.com/$GITHUB_REPOSITORY/commit/%H))" $range
             } > notes.md
           fi
           v="${{ steps.ver.outputs.tag }}"
           cat >> notes.md <<EOF
 
-          ### 📥 Which file do I download?
+          ### Which file do I download?
           | File | For |
           |---|---|
           | **Kyomiru-$v-arm64-v8a.apk** | Almost every phone from 2017 onwards. **Pick this one if you're not sure.** |
