@@ -74,7 +74,11 @@ jobs:
 
       - name: Get packages
         working-directory: app
-        run: flutter pub get
+        # Git from Windows doesn't keep the "can run" flag on the engine's
+        # gradlew helper scripts, so Linux refuses to start them without this.
+        run: |
+          find .. -name gradlew -type f -exec chmod +x {} +
+          flutter pub get
 
       - name: Put the signing key in place
         env:
