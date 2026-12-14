@@ -26,6 +26,7 @@ import 'screens/settings_screen.dart';
 import 'theme.dart';
 import 'widgets/layout.dart';
 import 'widgets/opening.dart';
+import 'widgets/update_dialog.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -149,6 +150,15 @@ class _AppShellState extends State<AppShell>
   /// Each tab's own scroll position, so tapping its icon again can go to
   /// the top.
   final _scrolls = List.generate(4, (_) => ScrollController());
+
+  @override
+  void initState() {
+    super.initState();
+    // Look for a new version once the opening has played.
+    Future.delayed(const Duration(seconds: 4), () {
+      if (mounted) unawaited(UpdateDialog.checkAtLaunch(context));
+    });
+  }
 
   @override
   void dispose() {

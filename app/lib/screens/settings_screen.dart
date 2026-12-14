@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_settings.dart';
@@ -5,10 +6,12 @@ import '../brand.dart';
 import '../data/downloads.dart';
 import '../data/episode_alerts.dart';
 import '../data/reading.dart';
+import '../data/updates.dart';
 import '../widgets/account.dart';
 import '../widgets/backup_section.dart';
 import '../widgets/download_location.dart';
 import '../widgets/layout.dart';
+import '../widgets/update_dialog.dart';
 import 'repos_section.dart';
 import 'stats_screen.dart';
 
@@ -246,10 +249,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: KyomiruLogo(size: 36),
               ),
             ),
-            const ListTile(
-              leading: Icon(Icons.info_outline),
-              title: Text('Version'),
-              subtitle: Text('0.1.0 preview'),
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: const Text('Version'),
+              subtitle: Text(Updates.installed ?? 'Unknown'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.system_update_rounded),
+              title: const Text('Check for updates'),
+              subtitle: const Text('New versions come from GitHub'),
+              onTap: () => UpdateDialog.checkNow(context),
+              // Test builds: hold to see the pop-up with a made-up release.
+              onLongPress: kDebugMode
+                  ? () => UpdateDialog.show(
+                      context,
+                      Release.sample,
+                      sample: true,
+                    )
+                  : null,
             ),
             ListTile(
               leading: const Icon(Icons.description_outlined),
@@ -258,7 +275,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onTap: () => showLicensePage(
                 context: context,
                 applicationName: Brand.name,
-                applicationVersion: '0.1.0 preview',
+                applicationVersion: Updates.installed,
                 applicationIcon: const Padding(
                   padding: EdgeInsets.all(12),
                   child: KyomiruMark(size: 48),

@@ -451,7 +451,7 @@ packages:
     source: hosted
     version: "4.13.1"
   install_plugin:
-    dependency: "direct overridden"
+    dependency: "direct main"
     description:
       path: "../vendor/install_plugin"
       relative: true
