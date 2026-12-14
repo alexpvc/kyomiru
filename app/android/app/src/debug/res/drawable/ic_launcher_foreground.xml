@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kyomiru Dev only: a smaller Blade K with a "dev" tag under it, so the
+     test app is easy to tell apart. The release icon is in src/main. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.6" android:scaleY="0.6"
+        android:translateX="21.3" android:translateY="14.5">
+        <path android:fillColor="@color/kyomiru_bone" android:pathData="M31,18H43L37,82H25Z"/>
+        <path android:fillColor="@color/kyomiru_bone" android:pathData="M72,18H84L57,52L49,49Z"/>
+        <path android:fillColor="@color/kyomiru_crimson" android:pathData="M49,60L57,57L80,82H68Z"/>
+    </group>
+    <path android:fillColor="@color/kyomiru_crimson"
+        android:pathData="M48.5,69.5H59.5A6.5,6.5 0 0,1 59.5,82.5H48.5A6.5,6.5 0 0,1 48.5,69.5Z"/>
+    <path android:strokeColor="@color/kyomiru_bone" android:strokeWidth="1.3"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M49.95,71V78.5M49.95,76.05A2.45,2.45 0 1,1 45.05,76.05A2.45,2.45 0 1,1 49.95,76.05M51.6,76.05H56.45A2.45,2.45 0 1,0 55.75,77.8M58.6,73.6L60.9,78.5L63.2,73.6"/>
+</vector>

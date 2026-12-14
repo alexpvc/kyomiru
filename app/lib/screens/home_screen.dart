@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../widgets/note.dart';
@@ -739,7 +740,15 @@ class _Header extends StatelessWidget {
           // lines up with "Anime" below.
           Transform.translate(
             offset: const Offset(-_logo * 0.25, 0),
-            child: const KyomiruLogo(size: _logo),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                KyomiruLogo(size: _logo),
+                // Test builds (Kyomiru Dev) say so, to tell them apart.
+                if (kDebugMode) _DevTag(size: _logo),
+              ],
+            ),
           ),
           _row(context),
         ],
@@ -773,6 +782,29 @@ class _Header extends StatelessWidget {
         ),
         const AccountButton(),
       ],
+    );
+  }
+}
+
+/// "dev" in the name's own lettering, small and raised after "kyomiru"
+/// like a power, in test builds. [size] is the logo's size.
+class _DevTag extends StatelessWidget {
+  const _DevTag({required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    // Same color rule as KyomiruLogo: bone on dark, the text color on light.
+    final color = Theme.of(context).brightness == Brightness.dark
+        ? Brand.bone
+        : Theme.of(context).colorScheme.onSurface;
+    // The name is size * 0.55 tall and centered on the K; "dev" is half that,
+    // its top a little above the name's top.
+    final name = size * 0.55;
+    return Padding(
+      padding: EdgeInsets.only(left: size * 0.08, top: (size - name) / 2 - 3),
+      child: Text('dev', style: Brand.wordmark(name * 0.5, color: color)),
     );
   }
 }
