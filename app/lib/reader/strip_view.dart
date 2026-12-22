@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
+import '../theme.dart';
 import 'page_view.dart';
 
 /// All pages under each other, for webtoons. Pinch or double-tap to zoom;
@@ -32,7 +35,8 @@ class StripView extends StatefulWidget {
   State<StripView> createState() => _StripViewState();
 }
 
-class _StripViewState extends State<StripView> {
+class _StripViewState extends State<StripView>
+    with SingleTickerProviderStateMixin {
   final _scroll = ScrollController();
 
   /// Pages before the first one grow upwards from here, so loading them
@@ -55,6 +59,14 @@ class _StripViewState extends State<StripView> {
   bool _looking = false;
   Size _size = Size.zero;
 
+  /// Double tap glides into and out of zoom instead of jumping.
+  late final _glide = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  )..addListener(_glideStep);
+  Animation<double>? _glideScale;
+  Offset _glideAt = Offset.zero;
+
   late final _taps = TapReader(
     onSingle: () => widget.onTap(),
     onDouble: _doubleTap,
@@ -63,6 +75,7 @@ class _StripViewState extends State<StripView> {
   @override
   void dispose() {
     _taps.dispose();
+    _glide.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -75,7 +88,16 @@ class _StripViewState extends State<StripView> {
     final before = _scale;
     if (s == before) return;
     final contentX = (at.dx - _x) / before;
-    final offset = _scroll.offset + at.dy / before - at.dy / s;
+    final p = _scroll.position;
+    // Zoomed in, the screen and the end card take up less of the strip, so
+    // the end moves. The new end is worked out here: holding on to the old
+    // one would make the tapped spot drift.
+    final shorter = p.viewportDimension - _size.height / s;
+    final end = p.maxScrollExtent + shorter * (1 - _endShare);
+    final offset = (p.pixels + at.dy / before - at.dy / s).clamp(
+      p.minScrollExtent,
+      math.max<double>(p.minScrollExtent, end),
+    );
     setState(() {
       _scale = s;
       _x = _limitX(at.dx - contentX * s, s);
@@ -85,7 +107,20 @@ class _StripViewState extends State<StripView> {
 
   double _limitX(double x, double s) => x.clamp(_size.width * (1 - s), 0.0);
 
-  void _doubleTap(Offset at) => _zoomTo(_scale > 1.01 ? 1 : 2, at);
+  void _doubleTap(Offset at) {
+    _glideAt = at;
+    _glideScale = Tween<double>(
+      begin: _scale,
+      end: _scale > 1.01 ? 1 : 2,
+    ).animate(CurvedAnimation(parent: _glide, curve: AppTheme.ease));
+    _glide.forward(from: 0);
+  }
+
+  void _glideStep() {
+    final to = _glideScale;
+    if (to == null || !mounted || !_scroll.hasClients) return;
+    _zoomTo(to.value, _glideAt);
+  }
 
   void _onScaleUpdate(ScaleUpdateDetails d) {
     if (d.pointerCount > 1) {
@@ -126,7 +161,9 @@ class _StripViewState extends State<StripView> {
     }
   }
 
-  double get _endHeight => _size.height / _scale * 0.7;
+  /// How much of the screen the end card fills.
+  static const _endShare = 0.7;
+  double get _endHeight => _size.height / _scale * _endShare;
 
   bool _onScroll(ScrollNotification n) {
     if (n.depth != 0) return false;
@@ -198,6 +235,7 @@ class _StripViewState extends State<StripView> {
             behavior: HitTestBehavior.opaque,
             onTapUp: (d) => _taps.tap(d.localPosition),
             onScaleStart: (_) {
+              _glide.stop();
               _scaleAtStart = _scale;
               widget.onMove();
             },

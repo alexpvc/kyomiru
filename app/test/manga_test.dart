@@ -389,6 +389,159 @@ void main() {
     expect(tester.getTopLeft(page(2)).dy, moreOrLessEquals(third));
   });
 
+  group('long strip: double tap', () {
+    // Six pages of 720 x 1440 on an 800 x 600 screen.
+    final seen = <int>[];
+    Finder page(int i) => find.byWidgetPredicate(
+      (w) => w is PagePicture && w.page == i,
+      skipOffstage: false,
+    );
+    const card = Key('end card');
+    ScrollPosition scroll(WidgetTester tester) =>
+        tester.state<ScrollableState>(find.byType(Scrollable)).position;
+
+    Future<void> strip(WidgetTester tester, {int start = 0}) async {
+      seen.clear();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StripView(
+              count: 6,
+              start: start,
+              file: (i) async =>
+                  PageFile([PagePiece(File('none/$i'), 100, 200)]),
+              end: const SizedBox.expand(key: card),
+              onPage: seen.add,
+              onTap: () {},
+              onMove: () {},
+              onPastEnd: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+    }
+
+    /// Double taps and calls [frame] after every frame until it settles.
+    Future<void> doubleTap(
+      WidgetTester tester,
+      Offset at,
+      void Function() frame,
+    ) async {
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tapAt(at);
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        final p = scroll(tester);
+        expect(
+          p.pixels,
+          inInclusiveRange(p.minScrollExtent - 0.01, p.maxScrollExtent + 0.01),
+          reason: 'frame $i is outside the strip',
+        );
+        frame();
+      }
+    }
+
+    Future<void> toEnd(WidgetTester tester) async {
+      for (var i = 0; i < 8; i++) {
+        scroll(tester).jumpTo(scroll(tester).maxScrollExtent);
+        await tester.pump();
+      }
+    }
+
+    double width(WidgetTester tester, Finder f) => tester.getRect(f).width;
+
+    testWidgets('at the top shows no gap', (tester) async {
+      await strip(tester);
+      const at = Offset(400, 500);
+      void noGap() =>
+          expect(tester.getTopLeft(page(0)).dy, lessThanOrEqualTo(0.01));
+      await doubleTap(tester, at, noGap);
+      expect(width(tester, page(0)), moreOrLessEquals(1440));
+      // Back to the very top while zoomed in, then out.
+      scroll(tester).jumpTo(0);
+      await tester.pump();
+      await doubleTap(tester, at, noGap);
+      expect(width(tester, page(0)), moreOrLessEquals(720));
+      expect(tester.getTopLeft(page(0)).dy, moreOrLessEquals(0));
+    });
+
+    testWidgets('at the end shows no gap', (tester) async {
+      await strip(tester);
+      await toEnd(tester);
+      void noGap() => expect(
+        tester.getBottomLeft(find.byKey(card)).dy,
+        greaterThanOrEqualTo(599.99),
+      );
+      for (final y in [590.0, 300.0, 20.0]) {
+        await doubleTap(tester, Offset(400, y), noGap);
+        expect(scroll(tester).viewportDimension, moreOrLessEquals(300));
+        await toEnd(tester);
+        await doubleTap(tester, Offset(400, y), noGap);
+        expect(scroll(tester).viewportDimension, moreOrLessEquals(600));
+        await toEnd(tester);
+      }
+    });
+
+    testWidgets('keeps the tapped spot still, in every frame', (tester) async {
+      await strip(tester, start: 2);
+      scroll(tester).jumpTo(500);
+      await tester.pump();
+      const at = Offset(300, 450);
+      double spot() {
+        final r = tester.getRect(page(2));
+        return (at.dy - r.top) / r.height;
+      }
+
+      final before = spot();
+      for (var i = 0; i < 2; i++) {
+        await doubleTap(
+          tester,
+          at,
+          () => expect(spot(), moreOrLessEquals(before, epsilon: 0.001)),
+        );
+      }
+    });
+
+    testWidgets('near the end the tapped spot stays too', (tester) async {
+      await strip(tester);
+      await toEnd(tester);
+      const at = Offset(300, 100);
+      double spot() {
+        final r = tester.getRect(page(5));
+        return (at.dy - r.top) / r.height;
+      }
+
+      final before = spot();
+      await doubleTap(
+        tester,
+        at,
+        () => expect(spot(), moreOrLessEquals(before, epsilon: 0.001)),
+      );
+      expect(width(tester, page(5)), moreOrLessEquals(1440));
+    });
+
+    testWidgets('does not mark the last page while it is off screen', (
+      tester,
+    ) async {
+      await strip(tester);
+      await toEnd(tester);
+      for (final y in [20.0, 300.0, 590.0]) {
+        await toEnd(tester);
+        scroll(tester).jumpTo(scroll(tester).maxScrollExtent - 420 - 1500);
+        await tester.pump();
+        seen.clear();
+        for (var i = 0; i < 2; i++) {
+          await doubleTap(tester, Offset(400, y), () {});
+        }
+        expect(seen, isNotEmpty);
+        expect(seen, everyElement(4), reason: 'tapped at $y');
+      }
+    });
+  });
+
   group('reader', () {
     Future<FakeStore> open(
       WidgetTester tester, {
