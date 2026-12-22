@@ -17,6 +17,7 @@
   <a href="../../releases/latest">
     <img alt="Download the latest APK" src="https://img.shields.io/badge/Download-APK-A8545B?style=for-the-badge&logo=android&logoColor=white">
   </a>
+  <img alt="Downloads" src="https://img.shields.io/github/downloads/alexpvc/kyomiru/total?style=for-the-badge&label=Downloads&labelColor=17181B&color=6B6670&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iI0U4RTJEQSIgZD0iTTExIDNoMnYxMC4xN2wzLjU5LTMuNThMMTggMTFsLTYgNi02LTYgMS40MS0xLjQxTDExIDEzLjE3ek01IDE5aDE0djJINXoiLz48L3N2Zz4=">
 </p>
 
 ---
