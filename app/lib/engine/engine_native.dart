@@ -353,7 +353,8 @@ class Engine {
       for (final s in have) {
         if (s.id != null) _engineSources[_sourceKey(m, s, type)] = s;
       }
-      sources.value = SourcesState(
+      // The old Available list may still hold a source just installed.
+      sources.value = SourcesState.listing(
         installed: [
           ...sources.value.installed.where(
             (i) =>
@@ -419,7 +420,7 @@ class Engine {
     _engineSources
       ..clear()
       ..addAll(objects);
-    sources.value = SourcesState(
+    sources.value = SourcesState.listing(
       installed: installed..sort(byName),
       available: available..sort(byName),
       problems: problems,

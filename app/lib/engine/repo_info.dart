@@ -129,6 +129,31 @@ class SourcesState {
     this.problems = const [],
   });
 
+  /// The state Browse shows: one entry per source. A source that is
+  /// installed is dropped from [available], and repeats are dropped, so no
+  /// source is ever listed twice (two tiles with the same key make the
+  /// whole Browse list fail to draw, e.g. just after an install).
+  factory SourcesState.listing({
+    required Iterable<SourceInfo> installed,
+    required Iterable<SourceInfo> available,
+    bool loading = false,
+    List<String> problems = const [],
+  }) {
+    final seen = <String>{};
+    return SourcesState(
+      installed: [
+        for (final s in installed)
+          if (seen.add(s.key)) s,
+      ],
+      available: [
+        for (final s in available)
+          if (seen.add(s.key)) s,
+      ],
+      loading: loading,
+      problems: problems,
+    );
+  }
+
   final List<SourceInfo> installed;
   final List<SourceInfo> available;
 
