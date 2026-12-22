@@ -19,6 +19,7 @@ import 'data/source_health.dart';
 import 'data/source_links.dart';
 import 'engine/downloader.dart';
 import 'engine/engine.dart';
+import 'screens/alert_opener.dart';
 import 'screens/browse_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
@@ -48,7 +49,12 @@ Future<void> main() async {
   // Start the extension engine in the background; the UI doesn't wait for it.
   unawaited(Engine.init());
   unawaited(Downloads.instance.start());
+  // Started from a new-episode alert: go straight there, without the opening.
+  final alert = await EpisodeAlerts.takeOpen();
+  if (alert != null) Opening.played = Opening.finished = true;
+  AppShell.fromAlert = alert != null;
   runApp(const AnimeApp());
+  AlertOpener.start(alert);
 }
 
 /// The bundled fonts' licenses, for Settings › About › Open-source licenses
@@ -101,6 +107,7 @@ class AnimeApp extends StatelessWidget {
         final mode = AppSettings.theme.value;
         return MaterialApp(
           title: 'Kyomiru',
+          navigatorKey: AlertOpener.navigator,
           debugShowCheckedModeBanner: false,
           themeMode: switch (mode) {
             'system' => ThemeMode.system,
@@ -123,6 +130,9 @@ class AnimeApp extends StatelessWidget {
 /// The main frame: floating nav bar on phones, side rail on wide screens.
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
+
+  /// Started from an alert: no update pop-up over the episode this time.
+  static bool fromAlert = false;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -156,7 +166,9 @@ class _AppShellState extends State<AppShell>
     super.initState();
     // Look for a new version once the opening has played.
     Future.delayed(const Duration(seconds: 4), () {
-      if (mounted) unawaited(UpdateDialog.checkAtLaunch(context));
+      if (mounted && !AppShell.fromAlert) {
+        unawaited(UpdateDialog.checkAtLaunch(context));
+      }
     });
   }
 

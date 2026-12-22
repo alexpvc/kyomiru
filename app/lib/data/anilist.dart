@@ -68,6 +68,16 @@ class AniList {
     variables: {'search': text},
   );
 
+  /// One show or manga, or null when AniList doesn't have it.
+  static Future<Anime?> byId(int id) async {
+    final data = await graphql(
+      'query (\$id: Int) { Media(id: \$id) { $_fields } }',
+      variables: {'id': id},
+    );
+    final media = data['Media'];
+    return media is Map ? toAnime(media.cast<String, dynamic>()) : null;
+  }
+
   static (String, int) currentSeason([DateTime? now]) {
     final d = now ?? DateTime.now();
     return switch (d.month) {

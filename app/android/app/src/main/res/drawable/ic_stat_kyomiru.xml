@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon: the Blade K, one colour (Android tints it). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="71"
+    android:viewportHeight="71">
+    <!-- The K sits on a 100 grid; this trims the empty edges, centred. -->
+    <group android:translateX="-19" android:translateY="-14.5">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M31,18 L43,18 L37,82 L25,82 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M72,18 L84,18 L57,52 L49,49 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M49,60 L57,57 L80,82 L68,82 Z" />
+    </group>
+</vector>

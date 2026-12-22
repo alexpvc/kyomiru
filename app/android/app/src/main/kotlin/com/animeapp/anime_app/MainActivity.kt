@@ -12,6 +12,7 @@ import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.util.Rational
 import android.view.WindowManager
@@ -27,9 +28,30 @@ class MainActivity : FlutterActivity() {
     private var receiver: BroadcastReceiver? = null
     private var downloads: DownloadChannel? = null
     private var backup: BackupChannel? = null
+    private var alerts: MethodChannel? = null
+    private val alertCalls = AlertChannel(this)
 
     private val toggleAction get() = "$packageName.PIP_TOGGLE"
     private val audio get() = getSystemService(AUDIO_SERVICE) as AudioManager
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // Restored by Android after it closed the app: the tap is old news.
+        if (savedInstanceState == null) openFromAlert(intent)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (openFromAlert(intent)) alerts?.invokeMethod("open", null)
+    }
+
+    /** Keeps what a tapped alert wants to open until the app asks for it. */
+    private fun openFromAlert(intent: Intent?): Boolean {
+        val open = AlertOpen.read(intent) ?: return false
+        alertCalls.pending = open
+        EpisodeAlerts.dismiss(applicationContext, open["id"] as Int)
+        return true
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -41,8 +63,8 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler(PageCutter())
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "animeapp/backup")
             .setMethodCallHandler(BackupChannel(this).also { backup = it })
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "animeapp/alerts")
-            .setMethodCallHandler(AlertChannel(this))
+        alerts = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "animeapp/alerts")
+            .also { it.setMethodCallHandler(alertCalls) }
     }
 
     @Deprecated("Still how FlutterActivity gets results")

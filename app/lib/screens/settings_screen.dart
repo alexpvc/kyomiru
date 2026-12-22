@@ -67,6 +67,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 },
               ),
             ),
+            // Kyomiru Dev only: try alerts without waiting for an episode.
+            if (kDebugMode)
+              ListTile(
+                leading: const Icon(Icons.science_outlined),
+                title: const Text('Send a sample alert'),
+                subtitle: const Text('Test builds only'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(
+                      onPressed: () => EpisodeAlerts.sample(1),
+                      child: const Text('One'),
+                    ),
+                    TextButton(
+                      onPressed: () => EpisodeAlerts.sample(3),
+                      child: const Text('Three'),
+                    ),
+                  ],
+                ),
+              ),
             const Divider(height: 32),
             _SectionHeader('Extension repositories'),
             const ReposSection(),
@@ -261,11 +281,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onTap: () => UpdateDialog.checkNow(context),
               // Test builds: hold to see the pop-up with a made-up release.
               onLongPress: kDebugMode
-                  ? () => UpdateDialog.show(
-                      context,
-                      Release.sample,
-                      sample: true,
-                    )
+                  ? () =>
+                        UpdateDialog.show(context, Release.sample, sample: true)
                   : null,
             ),
             ListTile(

@@ -148,8 +148,10 @@ void main() {
         status: LibraryStatus.watching,
       ),
     ];
-    expect(showsToWatch(lib, {3: 'D', 1: 'A again'}), {1: 'A', 3: 'D'});
-    final many = {for (var i = 100; i < 300; i++) i: 'x'};
+    const aniList = [AlertShow(3, 'D', null), AlertShow(1, 'A again', null)];
+    final found = showsToWatch(lib, aniList);
+    expect([for (final s in found) (s.id, s.title)], [(1, 'A'), (3, 'D')]);
+    final many = [for (var i = 100; i < 300; i++) AlertShow(i, 'x', null)];
     expect(showsToWatch(const [], many), hasLength(100));
   });
 }

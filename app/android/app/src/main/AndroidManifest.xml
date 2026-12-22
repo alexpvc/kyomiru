@@ -61,6 +61,10 @@
             android:name=".EpisodeAlertJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- An alert was swiped away: the group counts again. -->
+        <receiver
+            android:name=".AlertSwiped"
+            android:exported="false" />
         <!-- AniList login: after you approve on anilist.co, AniList sends you
              to animeapp://auth, which opens here and hands the login back. -->
         <activity
