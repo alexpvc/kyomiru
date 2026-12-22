@@ -31,7 +31,7 @@ class Backup {
     'librarySort',
     // Profile (the AniList login itself stays out)
     'profile_name', 'profile_picture', 'stats',
-    'episodeAlerts',
+    'episodeAlerts', 'updateAlerts',
     'browse_lang',
     'browse_manga_lang',
     'recent_searches',

@@ -91,3 +91,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Unit tests of the Kotlin code (src/test). Never part of the app.
+    testImplementation("junit:junit:4.13.2")
+}

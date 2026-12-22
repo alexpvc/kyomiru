@@ -134,6 +134,16 @@ void main() {
       expect(notes, isNot(contains('Which file')));
       expect(notes, isNot(contains('arm64-v8a.apk')));
     });
+
+    test('download badges on top don\'t keep the title', () {
+      final notes = Release.fromJson(
+        githubRelease(
+          body: '![This release](https://img/x)\n\n## Kyomiru 0.2.0\n\n- New',
+        ),
+      )!.changelog;
+      expect(notes, isNot(contains('## Kyomiru')));
+      expect(notes, contains('- New'));
+    });
   });
 
   group('check', () {

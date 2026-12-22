@@ -30,19 +30,25 @@ class MainActivity : FlutterActivity() {
     private var backup: BackupChannel? = null
     private var alerts: MethodChannel? = null
     private val alertCalls = AlertChannel(this)
+    private var updates: MethodChannel? = null
+    private val updateCalls = UpdateChannel(this)
 
     private val toggleAction get() = "$packageName.PIP_TOGGLE"
     private val audio get() = getSystemService(AUDIO_SERVICE) as AudioManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Restored by Android after it closed the app: the tap is old news.
-        if (savedInstanceState == null) openFromAlert(intent)
+        if (savedInstanceState == null) {
+            openFromAlert(intent)
+            openFromUpdate(intent)
+        }
         super.onCreate(savedInstanceState)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (openFromAlert(intent)) alerts?.invokeMethod("open", null)
+        if (openFromUpdate(intent)) updates?.invokeMethod("open", null)
     }
 
     /** Keeps what a tapped alert wants to open until the app asks for it. */
@@ -50,6 +56,13 @@ class MainActivity : FlutterActivity() {
         val open = AlertOpen.read(intent) ?: return false
         alertCalls.pending = open
         EpisodeAlerts.dismiss(applicationContext, open["id"] as Int)
+        return true
+    }
+
+    /** The same for a tapped "Kyomiru is out" alert. */
+    private fun openFromUpdate(intent: Intent?): Boolean {
+        if (!UpdateOpen.read(intent)) return false
+        updateCalls.pending = UpdateAlerts.opened(applicationContext)
         return true
     }
 
@@ -65,6 +78,8 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler(BackupChannel(this).also { backup = it })
         alerts = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "animeapp/alerts")
             .also { it.setMethodCallHandler(alertCalls) }
+        updates = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "animeapp/updates")
+            .also { it.setMethodCallHandler(updateCalls) }
     }
 
     @Deprecated("Still how FlutterActivity gets results")

@@ -16,7 +16,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Keeps new-episode alerts scheduled after the phone restarts. -->
+    <!-- Keeps new-episode and app update alerts scheduled after the phone
+         restarts. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Only used when you choose your own download folder, and only after
          you allow it in Android's settings. -->
@@ -65,6 +66,20 @@
         <receiver
             android:name=".AlertSwiped"
             android:exported="false" />
+        <!-- "Kyomiru is out" alerts, about once a day (UpdateAlerts.kt). -->
+        <service
+            android:name=".UpdateAlertJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- Right after an update: starts that check without opening the app,
+             and takes away an alert for the version you now have. -->
+        <receiver
+            android:name=".AppUpdated"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- AniList login: after you approve on anilist.co, AniList sends you
              to animeapp://auth, which opens here and hands the login back. -->
         <activity

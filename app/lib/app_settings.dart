@@ -63,6 +63,10 @@ class AppSettings {
     episodeAlerts.addListener(
       () => _prefs.setBool('episodeAlerts', episodeAlerts.value),
     );
+    updateAlerts.value = _prefs.getBool('updateAlerts') ?? true;
+    updateAlerts.addListener(
+      () => _prefs.setBool('updateAlerts', updateAlerts.value),
+    );
     adultSources.value = _prefs.getBool('adultSources') ?? false;
     adultSources.addListener(
       () => _prefs.setBool('adultSources', adultSources.value),
@@ -71,6 +75,9 @@ class AppSettings {
 
   /// Notify about new episodes of shows you're watching. Saved.
   static final episodeAlerts = ValueNotifier<bool>(true);
+
+  /// Notify when a new version of Kyomiru is out. Saved.
+  static final updateAlerts = ValueNotifier<bool>(true);
 
   /// Home, Library, Browse, Search and History show manga, not anime. Saved.
   static final manga = ValueNotifier<bool>(false);

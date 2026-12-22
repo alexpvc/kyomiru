@@ -270,14 +270,19 @@ class Release {
           continue;
         }
       }
-      if (line.trim().isNotEmpty) first = false;
+      // The download badges on top don't count as the first line.
+      if (line.trim().isNotEmpty && !line.trim().startsWith('![')) {
+        first = false;
+      }
       if (!skipping) out.add(line);
     }
     return out.join('\n').trim();
   }
 
   /// A made-up release, for trying the pop-up in test builds.
-  static final sample = Release.fromJson({
+  static final sample = Release.fromJson(sampleJson)!;
+
+  static final sampleJson = <String, dynamic>{
     'tag_name': 'v0.2.0',
     'draft': false,
     'prerelease': false,
@@ -312,7 +317,7 @@ class Release {
           'size': size,
         },
     ],
-  })!;
+  };
 
   static const _sampleRepo = Updates.repo;
 }

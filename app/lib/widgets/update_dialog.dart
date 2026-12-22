@@ -5,10 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../data/update_alerts.dart';
 import '../data/updates.dart';
 
-/// The "New version available" pop-up, and the two ways it opens: by itself
-/// at launch, and from Settings › About › Check for updates.
+/// The "New version available" pop-up, and the ways it opens: by itself at
+/// launch, from Settings › About › Check for updates, and from the "Kyomiru
+/// is out" alert (see AlertOpener).
 class UpdateDialog extends StatefulWidget {
   const UpdateDialog({super.key, required this.release, this.sample = false});
 
@@ -21,11 +23,22 @@ class UpdateDialog extends StatefulWidget {
     BuildContext context,
     Release release, {
     bool sample = false,
-  }) => showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => UpdateDialog(release: release, sample: sample),
-  );
+  }) async {
+    if (isOpen) return; // one is enough, and it may be downloading
+    _shown = true;
+    unawaited(UpdateAlerts.seen(release.version, sample: sample));
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => UpdateDialog(release: release, sample: sample),
+    );
+  }
+
+  /// The pop-up is on screen now.
+  static bool get isOpen => _UpdateDialogState._open > 0;
+
+  /// It was on screen since the app started: launch needn't show it again.
+  static bool _shown = false;
 
   /// At launch: quietly asks GitHub at most every 12 hours and shows the
   /// pop-up only if there's something new. Test builds don't ask.
@@ -33,7 +46,7 @@ class UpdateDialog extends StatefulWidget {
     if (kDebugMode || !Platform.isAndroid) return;
     if (!await Updates.due()) return;
     final result = await Updates.check();
-    if (result is UpdateAvailable && context.mounted) {
+    if (result is UpdateAvailable && !_shown && context.mounted) {
       await show(context, result.release);
     }
   }
@@ -71,6 +84,8 @@ class UpdateDialog extends StatefulWidget {
 enum _Step { idle, downloading, installing }
 
 class _UpdateDialogState extends State<UpdateDialog> {
+  static int _open = 0;
+
   _Step _step = _Step.idle;
   double _progress = 0;
   String? _error;
@@ -81,7 +96,14 @@ class _UpdateDialogState extends State<UpdateDialog> {
   ReleaseAsset? get _asset => widget.release.apkFor(Updates.abi);
 
   @override
+  void initState() {
+    super.initState();
+    _open++;
+  }
+
+  @override
   void dispose() {
+    _open--;
     // Closing the pop-up stops a download that's still going.
     _client?.close();
     _fake?.cancel();
@@ -228,6 +250,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
             Flexible(
               child: Container(
                 margin: const EdgeInsets.symmetric(horizontal: 16),
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
                   borderRadius: BorderRadius.circular(16),

@@ -6,6 +6,7 @@ import '../brand.dart';
 import '../data/downloads.dart';
 import '../data/episode_alerts.dart';
 import '../data/reading.dart';
+import '../data/update_alerts.dart';
 import '../data/updates.dart';
 import '../widgets/account.dart';
 import '../widgets/backup_section.dart';
@@ -67,6 +68,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 },
               ),
             ),
+            ValueListenableBuilder(
+              valueListenable: AppSettings.updateAlerts,
+              builder: (context, on, _) => SwitchListTile(
+                secondary: const Icon(Icons.system_update_rounded),
+                title: const Text('App update notifications'),
+                subtitle: const Text(
+                  'When a new version of Kyomiru is out, once per version',
+                ),
+                value: on,
+                onChanged: (v) {
+                  AppSettings.updateAlerts.value = v;
+                  if (v) EpisodeAlerts.askPermission();
+                },
+              ),
+            ),
             // Kyomiru Dev only: try alerts without waiting for an episode.
             if (kDebugMode)
               ListTile(
@@ -86,6 +102,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
                 ),
+              ),
+            if (kDebugMode)
+              ListTile(
+                leading: const Icon(Icons.science_outlined),
+                title: const Text('Send a sample update alert'),
+                subtitle: const Text('Test builds only'),
+                onTap: UpdateAlerts.sample,
               ),
             const Divider(height: 32),
             _SectionHeader('Extension repositories'),

@@ -17,6 +17,7 @@ import 'data/playback.dart';
 import 'data/reading.dart';
 import 'data/source_health.dart';
 import 'data/source_links.dart';
+import 'data/update_alerts.dart';
 import 'engine/downloader.dart';
 import 'engine/engine.dart';
 import 'screens/alert_opener.dart';
@@ -41,6 +42,7 @@ Future<void> main() async {
   await Reading.load();
   await SourceHealth.instance.load();
   EpisodeAlerts.start();
+  UpdateAlerts.start();
   if (AppSettings.episodeAlerts.value) unawaited(EpisodeAlerts.askPermission());
   await History.instance.load();
   await Stats.instance.load(); // after History: the first run starts from it
@@ -49,12 +51,14 @@ Future<void> main() async {
   // Start the extension engine in the background; the UI doesn't wait for it.
   unawaited(Engine.init());
   unawaited(Downloads.instance.start());
-  // Started from a new-episode alert: go straight there, without the opening.
+  // Started from an alert (new episode, or new Kyomiru): go straight there,
+  // without the opening.
   final alert = await EpisodeAlerts.takeOpen();
-  if (alert != null) Opening.played = Opening.finished = true;
-  AppShell.fromAlert = alert != null;
+  final update = await UpdateAlerts.takeOpen();
+  AppShell.fromAlert = alert != null || update != null;
+  if (AppShell.fromAlert) Opening.played = Opening.finished = true;
   runApp(const AnimeApp());
-  AlertOpener.start(alert);
+  AlertOpener.start(alert, update: update);
 }
 
 /// The bundled fonts' licenses, for Settings › About › Open-source licenses
