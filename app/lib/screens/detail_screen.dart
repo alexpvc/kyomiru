@@ -14,6 +14,7 @@ import '../data/library.dart';
 import '../data/matching.dart';
 import '../data/playback.dart';
 import '../data/reading.dart';
+import '../data/ready_at_launch.dart';
 import '../data/source_links.dart';
 import '../data/video_cache.dart';
 import '../engine/engine.dart';
@@ -114,6 +115,7 @@ class _DetailScreenState extends State<DetailScreen> {
   @override
   void initState() {
     super.initState();
+    ReadyAtLaunch.instance.leaveIt();
     _finder
       ..beforeRefresh = _videoFirst
       ..addListener(_autoPlay)

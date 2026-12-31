@@ -401,6 +401,25 @@ void main() {
     await leave(t);
   });
 
+  testWidgets('links got ahead of time: used at once, new ones if dead', (
+    t,
+  ) async {
+    await start(t);
+    await VideoCache.instance.prepare(source, ep(5));
+    expect(asked, ['u5']);
+    await tapCard(t);
+    arrive(upTo(5));
+    await pumps(t);
+    expect(opened, hasLength(1));
+    expect(asked, ['u5'], reason: 'nothing to wait for');
+    // It never starts.
+    await t.pump(const Duration(seconds: 41));
+    await pumps(t);
+    expect(asked, ['u5', 'u5']);
+    expect(opened, hasLength(2));
+    await leave(t);
+  });
+
   group('a saved list that is being refreshed:', () {
     /// The saved list shows while the source is asked again.
     void saved(List<SourceEpisode> list) {

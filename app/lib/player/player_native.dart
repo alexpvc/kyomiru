@@ -13,6 +13,7 @@ import '../data/history.dart';
 import '../data/matching.dart';
 import '../data/playback.dart';
 import '../data/progress.dart';
+import '../data/ready_at_launch.dart';
 import '../data/skip_times.dart';
 import '../data/video_cache.dart';
 import '../engine/engine.dart';
@@ -33,6 +34,7 @@ int _players = 0;
 /// for. Closes [request] when you leave.
 Future<void> openPlayer(BuildContext context, PlayRequest request) async {
   final me = ++_players;
+  ReadyAtLaunch.instance.leaveIt();
   final wasPortrait = MediaQuery.orientationOf(context) == Orientation.portrait;
   await Navigator.of(context, rootNavigator: true).push(
     MaterialPageRoute<void>(builder: (_) => _PlayerScreen(request: request)),

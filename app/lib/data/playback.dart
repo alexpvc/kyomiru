@@ -129,6 +129,10 @@ class Playback {
   static Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
     _positions.clear();
+    _loaded = true;
+    _ownServer
+      ..clear()
+      ..addAll(_prefs.getStringList(_ownServerKey) ?? const []);
     try {
       final saved = jsonDecode(_prefs.getString(_positionsKey) ?? '{}') as Map;
       for (final e in saved.entries) {
@@ -141,6 +145,22 @@ class Playback {
       }
     } catch (e) {
       debugPrint('Playback: could not read all positions ($e)');
+    }
+  }
+
+  /// Sources whose last links led to a server of their own on this phone.
+  static const _ownServerKey = 'own_server_sources';
+  static final _ownServer = <String>{};
+  static bool _loaded = false;
+
+  static bool hasOwnServer(String sourceKey) => _ownServer.contains(sourceKey);
+
+  static void noteOwnServer(String sourceKey, bool own) {
+    final changed = own
+        ? _ownServer.add(sourceKey)
+        : _ownServer.remove(sourceKey);
+    if (changed && _loaded) {
+      _prefs.setStringList(_ownServerKey, _ownServer.toList());
     }
   }
 

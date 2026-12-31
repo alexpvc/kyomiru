@@ -11,6 +11,7 @@ import '../data/anilist_account.dart';
 import '../data/history.dart';
 import '../data/library.dart';
 import '../data/anime.dart';
+import '../data/ready_at_launch.dart';
 import '../widgets/kind_switch.dart';
 import '../widgets/layout.dart';
 import '../widgets/account.dart';
@@ -45,6 +46,9 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _load();
+    unawaited(
+      ReadyAtLaunch.instance.start(home: _loaded(), opening: Opening.gone),
+    );
     Library.instance.addListener(_onLibraryChanged);
     History.instance.addListener(_onLibraryChanged);
     _account.listsRevision.addListener(_onAniListChanged);
@@ -58,6 +62,19 @@ class _HomeScreenState extends State<HomeScreen> {
     _account.listsRevision.removeListener(_onAniListChanged);
     AppSettings.manga.removeListener(_onKind);
     super.dispose();
+  }
+
+  /// Ends once every row has its answer; false when AniList can't be reached.
+  Future<bool> _loaded() async {
+    final rows = [_trending, _seasonal, ?_aniList];
+    var online = false;
+    for (final row in rows) {
+      try {
+        await row;
+        online = true;
+      } catch (_) {}
+    }
+    return online;
   }
 
   void _onLibraryChanged() => setState(() {});

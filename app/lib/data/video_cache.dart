@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../engine/engine.dart';
+import 'playback.dart';
 
 typedef FindVideos = Future<List<SourceVideo>> Function(
   SourceInfo source,
@@ -64,7 +65,9 @@ class VideoCache {
   ) async {
     try {
       final found = await _find(s, e);
-      if (found.isNotEmpty && !found.any(isInternal)) {
+      final internal = found.any(isInternal);
+      if (found.isNotEmpty) Playback.noteOwnServer(s.key, internal);
+      if (found.isNotEmpty && !internal) {
         _kept.remove(key);
         _kept[key] = (DateTime.now(), found);
         while (_kept.length > _max) {
@@ -77,8 +80,10 @@ class VideoCache {
     }
   }
 
-  /// Asks ahead; a failure doesn't matter.
+  /// Asks ahead; a failure doesn't matter. Not for a source that ran its own
+  /// server last time: those links can't be kept, and asking stops the server.
   Future<void> prepare(SourceInfo s, SourceEpisode e) async {
+    if (Playback.hasOwnServer(s.key)) return;
     try {
       await get(s, e);
     } catch (_) {}

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -20,6 +21,15 @@ class Opening {
 
   /// True once the opening is gone (Home stops sending it pictures).
   static bool finished = false;
+
+  /// When the opening is gone, or was never shown.
+  static Future<void> get gone => _gone.future;
+  static final _gone = Completer<void>();
+
+  static void finish() {
+    finished = true;
+    if (!_gone.isCompleted) _gone.complete();
+  }
 
   /// Set by Home when its first row has loaded (or failed).
   static final ready = ValueNotifier<bool>(false);
@@ -150,7 +160,7 @@ class _OpeningOverlayState extends State<OpeningOverlay>
   void _finish() {
     if (_done) return;
     _done = true;
-    Opening.finished = true;
+    Opening.finish();
     _ticker.stop();
     widget.onDone();
   }

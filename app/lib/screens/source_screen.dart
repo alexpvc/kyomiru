@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_settings.dart';
+import '../data/ready_at_launch.dart';
 import '../engine/engine.dart';
 import '../widgets/layout.dart';
 import '../widgets/show_card.dart';
@@ -39,6 +40,7 @@ class _SourceScreenState extends State<SourceScreen> {
   @override
   void initState() {
     super.initState();
+    ReadyAtLaunch.instance.leaveIt();
     _loadMore();
   }
 

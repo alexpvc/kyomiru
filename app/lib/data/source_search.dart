@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../engine/repo_info.dart';
+import 'ready_at_launch.dart';
 
 /// One source's answer to a search across all of them.
 class SourceResult {
@@ -51,6 +52,7 @@ class SourceSearch extends ChangeNotifier {
 
   Future<void> run(String text, List<SourceInfo> sources) async {
     final generation = ++_generation;
+    if (text.isNotEmpty) ReadyAtLaunch.instance.leaveIt();
     query = text;
     results = [
       if (text.isNotEmpty)

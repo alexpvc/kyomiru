@@ -56,7 +56,7 @@ Future<void> main() async {
   final alert = await EpisodeAlerts.takeOpen();
   final update = await UpdateAlerts.takeOpen();
   AppShell.fromAlert = alert != null || update != null;
-  if (AppShell.fromAlert) Opening.played = Opening.finished = true;
+  if (AppShell.fromAlert) Opening.played = true;
   runApp(const AnimeApp());
   AlertOpener.start(alert, update: update);
 }
@@ -251,6 +251,7 @@ class _AppShellState extends State<AppShell>
     final wide = isWide(context);
     Opening.played = true;
     final showOpening = _opening && !still;
+    if (!showOpening) Opening.finish();
 
     // Android Back on another tab returns to Home first; on Home it exits.
     return PopScope(
