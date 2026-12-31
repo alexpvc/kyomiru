@@ -14,6 +14,7 @@ import 'package:anime_app/data/video_cache.dart';
 import 'package:anime_app/engine/downloader_stub.dart';
 import 'package:anime_app/engine/engine.dart';
 import 'package:anime_app/player/player_native.dart' show debugOpenVideo;
+import 'package:anime_app/reader/reader_native.dart' show twice;
 import 'package:anime_app/screens/detail_screen.dart';
 import 'package:anime_app/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,9 +45,22 @@ SourceEpisode ep(int n) =>
 
 /// Answers only when a test says so.
 class FakeFinder extends EpisodeFinder {
-  FakeFinder() : super(anime);
+  FakeFinder([super.show = anime]);
 
   int retries = 0;
+  final refreshing = ValueNotifier(ListRefresh.idle);
+
+  @override
+  ValueNotifier<ListRefresh> get refresh => refreshing;
+
+  /// A refresh ends as the real one does: the list, then this, then a word
+  /// to everyone when the list changed.
+  void refreshed({List<SourceEpisode>? list, String? why}) {
+    if (list != null) episodes = list;
+    refreshProblem = why;
+    refreshing.value = why == null ? ListRefresh.idle : ListRefresh.failed;
+    if (list != null) notifyListeners();
+  }
 
   void say(
     FinderState s, {
@@ -89,7 +103,11 @@ void main() {
 
   /// A Home with a button that opens episode [number], as a Continue card
   /// does.
-  Future<void> start(WidgetTester t, {double number = 5}) async {
+  Future<void> start(
+    WidgetTester t, {
+    double number = 5,
+    Anime show = anime,
+  }) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(800, 400);
     addTearDown(t.view.reset);
@@ -106,7 +124,7 @@ void main() {
     });
     // Still loading, so the finder itself never asks anything.
     Engine.sources.value = const SourcesState(loading: true);
-    finder = FakeFinder();
+    finder = FakeFinder(show);
     Engine.sources.value = const SourcesState(installed: [], loading: true);
     asked = [];
     opened = [];
@@ -126,7 +144,7 @@ void main() {
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => DetailScreen(
-                    anime: anime,
+                    anime: show,
                     play: (number: number, url: 'u${number.toInt()}'),
                     finder: finder,
                   ),
@@ -382,7 +400,309 @@ void main() {
     links.complete(const []);
     await leave(t);
   });
+
+  group('a saved list that is being refreshed:', () {
+    /// The saved list shows while the source is asked again.
+    void saved(List<SourceEpisode> list) {
+      finder.refreshing.value = ListRefresh.running;
+      arrive(list);
+    }
+
+    testWidgets('waits for an episode the saved list lacks', (t) async {
+      await start(t);
+      await tapCard(t);
+      saved(upTo(4));
+      await pumps(t);
+      expect(find.text('Checking for new episodes…'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      finder.refreshed(list: upTo(5));
+      await pumps(t);
+      expect(asked, ['u5']);
+      expect(opened.single.$1, 'https://v/u5');
+      await leave(t);
+    });
+
+    testWidgets('says it isn\'t there only after an unchanged refresh', (
+      t,
+    ) async {
+      await start(t);
+      await tapCard(t);
+      saved(upTo(4));
+      await pumps(t);
+      finder.refreshed();
+      await pumps(t);
+      expect(find.text('Episode 5 isn\'t on Src'), findsOneWidget);
+      await leave(t);
+    });
+
+    testWidgets('a failed refresh says the source didn\'t answer', (t) async {
+      await start(t);
+      await tapCard(t);
+      saved(upTo(4));
+      await pumps(t);
+      finder.refreshed(why: 'Took too long to answer');
+      await pumps(t);
+      expect(
+        find.text('Couldn\'t check Src for Episode 5. Took too long to answer'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('isn\'t on'), findsNothing);
+      expect(find.text('Show page'), findsOneWidget);
+      await t.tap(find.text('Retry'));
+      expect(finder.retries, 1);
+      await leave(t);
+    });
+
+    testWidgets('Back while it checks: nothing starts', (t) async {
+      await start(t);
+      await tapCard(t);
+      saved(upTo(4));
+      await pumps(t);
+      await t.binding.handlePopRoute();
+      await pumps(t);
+      finder.refreshed(list: upTo(5));
+      await pumps(t, 20);
+      expect(player, findsNothing);
+      expect(opened, isEmpty);
+      await leave(t);
+    });
+
+    bool nextWorks(WidgetTester t) =>
+        t
+            .widget<IconButton>(
+              find.ancestor(
+                of: find.byIcon(Icons.skip_next_rounded),
+                matching: find.byType(IconButton),
+              ),
+            )
+            .onPressed !=
+        null;
+
+    testWidgets('the open player gets the new episodes', (t) async {
+      await start(t);
+      await tapCard(t);
+      saved(upTo(5));
+      await pumps(t);
+      expect(opened, hasLength(1));
+      expect(nextWorks(t), isFalse);
+      // Also with new links: the same number is the same episode. One more
+      // in front moves its place.
+      finder.refreshed(list: [ep(0), ...upTo(6, 'n')]);
+      await pumps(t);
+      expect(opened, hasLength(1), reason: 'playing goes on');
+      expect(nextWorks(t), isTrue);
+      await t.tap(find.byTooltip('Next episode'));
+      await pumps(t);
+      expect(opened.last.$1, 'https://v/n6');
+      await leave(t);
+    });
+
+    testWidgets('also for an episode tapped on the page', (t) async {
+      await start(t);
+      await tapCard(t);
+      await t.binding.handlePopRoute();
+      await pumps(t);
+      saved([ep(6)]);
+      await pumps(t);
+      await t.dragUntilVisible(
+        find.text('Episode 6').hitTestable(),
+        find.byKey(const PageStorageKey('wide')),
+        const Offset(0, -60),
+      );
+      await t.tap(find.text('Episode 6').hitTestable());
+      await pumps(t);
+      expect(opened, hasLength(1));
+      expect(nextWorks(t), isFalse);
+      finder.refreshed(list: [ep(6), ep(7)]);
+      await pumps(t);
+      expect(opened, hasLength(1));
+      expect(nextWorks(t), isTrue);
+      await leave(t);
+    });
+
+    for (final (how, broken) in [
+      ('comes back empty', () async => <SourceVideo>[]),
+      ('fails', () => Future<List<SourceVideo>>.error('gone')),
+    ]) {
+      testWidgets('an old link that $how is replaced by the new one', (
+        t,
+      ) async {
+        await start(t);
+        final good = answer;
+        answer = (e) => e.url.startsWith('n') ? good(e) : broken();
+        await tapCard(t);
+        saved(upTo(5));
+        await pumps(t);
+        expect(asked, ['u5']);
+        expect(find.text('Checking for a newer link…'), findsOneWidget);
+        finder.refreshed(list: upTo(5, 'n'));
+        await pumps(t);
+        expect(asked, ['u5', 'n5']);
+        expect(opened.single.$1, 'https://v/n5');
+        await leave(t);
+      });
+    }
+
+    testWidgets('the new link is tried once, then it says so', (t) async {
+      await start(t);
+      answer = (_) async => [];
+      await tapCard(t);
+      saved(upTo(5));
+      await pumps(t);
+      finder.refreshed(list: upTo(5, 'n'));
+      await pumps(t, 40);
+      expect(asked, ['u5', 'n5']);
+      expect(find.text('Src has no video for this episode'), findsOneWidget);
+      await leave(t);
+    });
+
+    testWidgets('some sources need their list asked first', (t) async {
+      await start(t);
+      final good = answer;
+      answer = (e) => finder.refreshing.value == ListRefresh.running
+          ? Future.value([])
+          : good(e);
+      await tapCard(t);
+      saved(upTo(5));
+      await pumps(t);
+      expect(opened, isEmpty);
+      finder.refreshed();
+      await pumps(t);
+      expect(asked, ['u5', 'u5']);
+      expect(opened, hasLength(1));
+      await leave(t);
+    });
+
+    testWidgets('no second try when the list was new already', (t) async {
+      await start(t);
+      answer = (_) async => [];
+      await tapCard(t);
+      arrive(upTo(5));
+      await pumps(t, 40);
+      expect(asked, ['u5']);
+      expect(find.text('Src has no video for this episode'), findsOneWidget);
+      await leave(t);
+    });
+
+    testWidgets('the video goes first, then the refresh', (t) async {
+      await start(t);
+      final links = Completer<List<SourceVideo>>();
+      answer = (_) => links.future;
+      await tapCard(t);
+      expect(finder.beforeRefresh!(), isNull, reason: 'nothing to play yet');
+      saved(upTo(5));
+      var free = false;
+      unawaited(finder.beforeRefresh!()!.then((_) => free = true));
+      await pumps(t);
+      expect(free, isFalse);
+      links.complete([const SourceVideo(url: 'https://v/x', label: 'A')]);
+      await pumps(t);
+      expect(free, isTrue);
+      await t.binding.handlePopRoute();
+      await pumps(t);
+      expect(finder.beforeRefresh!(), isNull, reason: 'the player is gone');
+      await leave(t);
+    });
+
+    testWidgets('offline: a download plays, another episode says why', (
+      t,
+    ) async {
+      await start(t);
+      // What most sources give without a connection.
+      answer = (_) async => [];
+      await t.runAsync(() async {
+        SharedPreferences.setMockInitialValues({
+          'downloads': _saved(anime, ep(5)),
+        });
+        await Downloads.instance.load();
+      });
+      await tapCard(t);
+      saved(upTo(6));
+      finder.refreshed(why: 'Its site is gone, or you\'re offline');
+      await pumps(t);
+      expect(opened.single.$1, '/phone/5.mkv');
+      expect(asked, isEmpty);
+      await leave(t);
+
+      await start(t, number: 6);
+      answer = (_) async => [];
+      await tapCard(t);
+      saved(upTo(6));
+      await pumps(t);
+      finder.refreshed(why: 'Its site is gone, or you\'re offline');
+      await pumps(t);
+      expect(
+        find.text('Src: Its site is gone, or you\'re offline'),
+        findsOneWidget,
+      );
+      expect(find.text('Show page'), findsOneWidget);
+      expect(opened, isEmpty);
+      await leave(t);
+    });
+
+    testWidgets('a download the saved list lacks still plays', (t) async {
+      await start(t);
+      await t.runAsync(() async {
+        SharedPreferences.setMockInitialValues({
+          'downloads': _saved(anime, ep(5)),
+        });
+        await Downloads.instance.load();
+      });
+      saved(upTo(3));
+      await tapCard(t);
+      expect(opened.single.$1, '/phone/5.mkv');
+      expect(asked, isEmpty);
+      await leave(t);
+    });
+
+    testWidgets('a manga chapter waits for the refresh too', (t) async {
+      final manga = Anime.fromJson({...anime.toJson(), 'manga': true});
+      await start(t, show: manga);
+      await tapCard(t);
+      saved(upTo(4));
+      await pumps(t);
+      expect(find.textContaining('that chapter'), findsNothing);
+      finder.refreshed(why: 'Down');
+      await pumps(t, 4);
+      expect(find.text('Couldn\'t check Src for that chapter'), findsOneWidget);
+      await t.pump(const Duration(seconds: 10));
+      await leave(t);
+    });
+  });
+
+  group('a chapter', () {
+    const page = SourcePageImage(url: 'p');
+
+    test('is asked for again with its new link, once', () async {
+      final asked = <String>[];
+      final find = twice(
+        (_, c) async {
+          asked.add(c.url);
+          return c.url == 'n1' ? [page] : [];
+        },
+        (e) =>
+            () async => upTo(1, 'n').first,
+      );
+      expect(await find(source, ep(1)), [page]);
+      expect(asked, ['u1', 'n1']);
+    });
+
+    test('keeps its own problem when there\'s nothing new', () async {
+      final find = twice(
+        (_, _) async => throw 'down',
+        (_) =>
+            () async => null,
+      );
+      await expectLater(find(source, ep(1)), throwsA('down'));
+    });
+  });
 }
+
+/// Episodes up to [n], with links starting with [from].
+List<SourceEpisode> upTo(int n, [String from = 'u']) => [
+  for (var i = 1; i <= n; i++)
+    SourceEpisode(url: '$from$i', name: 'Episode $i', number: i.toDouble()),
+];
 
 String _saved(Anime a, SourceEpisode e) => jsonEncode({
   'shows': {Library.keyOf(a): a.toJson()},

@@ -99,15 +99,27 @@ class _DetailScreenState extends State<DetailScreen> {
   /// Still to be played by itself.
   late PlayTarget? _target = widget.play;
 
-  /// The player that opened before its episode was here.
+  /// What the player over this page is playing, or waiting for.
   PlayRequest? _request;
+
+  /// It plays only what's on this phone.
+  bool _localOnly = false;
+
+  /// How often the list was refreshed while this page is open.
+  int _refreshes = 0;
+
+  /// Waiting for a refresh to end.
+  final _waiting = <Completer<void>>[];
 
   @override
   void initState() {
     super.initState();
     _finder
+      ..beforeRefresh = _videoFirst
       ..addListener(_autoPlay)
-      ..addListener(_prepare);
+      ..addListener(_prepare)
+      ..addListener(_passOn)
+      ..refresh.addListener(_onRefresh);
     final target = _target;
     if (target == null || _manga) {
       _autoPlay();
@@ -129,15 +141,79 @@ class _DetailScreenState extends State<DetailScreen> {
                   overShowPage: true,
                 ))
             ..anime = anime
-            ..onRetry = (() => _lookAgain(target))
-            ..addListener(_onRequest);
-      _request = request;
+            ..onRetry = (() => _lookAgain(target));
+      _attach(request);
       _find(target);
       // Left before this page was ready.
       if (request.closed) return _onRequest();
       if (waiting == null) unawaited(openPlayer(context, request));
     });
-    _finder.addListener(() => _find(target));
+    _finder
+      ..addListener(() => _find(target))
+      ..refresh.addListener(() => _find(target));
+  }
+
+  void _attach(PlayRequest request) {
+    _localOnly = false;
+    _request = request
+      ..watch = _secondTry
+      ..refreshProblem = (() => _finder.refreshProblem)
+      ..addListener(_onRequest);
+  }
+
+  /// A source that limits how often it's asked would let the video wait
+  /// behind the list's refresh.
+  Future<void>? _videoFirst() {
+    final request = _request;
+    if (request == null || request.list == null) return null;
+    return request.answered.timeout(
+      const Duration(seconds: 20),
+      onTimeout: () {},
+    );
+  }
+
+  void _onRefresh() {
+    final refresh = _finder.refresh.value;
+    if (refresh == ListRefresh.running) return;
+    if (refresh == ListRefresh.idle) _refreshes++;
+    // The new list first: it's in place already.
+    _passOn();
+    for (final w in _waiting) {
+      w.complete();
+    }
+    _waiting.clear();
+    _autoPlay();
+    _prepare();
+  }
+
+  /// Gives the open player the newer list.
+  void _passOn() {
+    final request = _request;
+    if (request == null || _localOnly) return;
+    if (_finder.state != FinderState.ready || _finder.episodes.isEmpty) return;
+    if (_finder.source?.key != request.list?.source.key) return;
+    request.update(_finder.episodes);
+  }
+
+  /// See [WatchEpisode]. Also gives the same link again when the source was
+  /// asked for its list only afterwards: some refuse an episode until then.
+  SecondTry _secondTry(SourceEpisode e) {
+    final before = _refreshes;
+    return () async {
+      if (mounted && _finder.refresh.value == ListRefresh.running) {
+        final w = Completer<void>();
+        _waiting.add(w);
+        await w.future;
+      }
+      if (!mounted) return null;
+      final list = _finder.episodes;
+      var i = list.indexWhere((x) => x.url == e.url);
+      if (i < 0 && e.number != null) {
+        i = list.indexWhere((x) => x.number == e.number);
+      }
+      if (i < 0) return null;
+      return list[i].url != e.url || _refreshes > before ? list[i] : null;
+    };
   }
 
   /// The player was closed: from now on nothing starts by itself.
@@ -163,14 +239,19 @@ class _DetailScreenState extends State<DetailScreen> {
   void _find(PlayTarget target) {
     final request = _request;
     if (request == null || !request.waiting) return;
-    if (_offline) {
+    final ready = _finder.state == FinderState.ready;
+    final at = ready ? _indexOf(_finder.episodes, target) : -1;
+    if (at < 0) {
       final local = _local;
       final i = local.indexWhere(
         (d) => target.number == null
             ? d.episode.url == target.url
             : d.episode.number == target.number,
       );
-      if (i >= 0) return request.found(_localList(local, i));
+      if (i >= 0) {
+        _localOnly = true;
+        return request.found(_localList(local, i));
+      }
     }
     final source = _finder.source;
     final name = source?.name ?? 'The source';
@@ -190,17 +271,26 @@ class _DetailScreenState extends State<DetailScreen> {
         final why = _finder.problem ?? 'It didn\'t answer';
         request.failed(_finder.link == null ? why : '$name: $why');
       case FinderState.ready:
-        final i = _indexOf(_finder.episodes, target);
-        if (i < 0 || source == null) {
+        if (at < 0 || source == null) {
           final what = request.label.isEmpty ? 'That episode' : request.label;
-          return request.failed('$what isn\'t on $name');
+          // The saved list may just be too old to have it.
+          return switch (_finder.refresh.value) {
+            ListRefresh.running => request.waitingFor(
+              'Checking for new episodes…',
+            ),
+            ListRefresh.failed => request.failed(
+              'Couldn\'t check $name for $what. '
+              '${_finder.refreshProblem ?? 'It didn\'t answer'}',
+            ),
+            ListRefresh.idle => request.failed('$what isn\'t on $name'),
+          };
         }
         request.found(
           PlayList(
             showKey: _showKey,
             source: source,
             episodes: _finder.episodes,
-            index: i,
+            index: at,
           ),
         );
     }
@@ -209,7 +299,8 @@ class _DetailScreenState extends State<DetailScreen> {
   void _lookAgain(PlayTarget target) {
     final busy =
         _finder.state == FinderState.searching ||
-        _finder.state == FinderState.loading;
+        _finder.state == FinderState.loading ||
+        _finder.refresh.value == ListRefresh.running;
     // The answer may have come after all.
     final here =
         _finder.state == FinderState.ready &&
@@ -251,25 +342,36 @@ class _DetailScreenState extends State<DetailScreen> {
     final target = _target;
     if (target == null) return;
     if (_finder.state != FinderState.ready) return;
-    _target = null;
     final list = _finder.episodes;
     final i = _indexOf(list, target);
+    final refresh = _finder.refresh.value;
+    // The saved list may just be too old to have it.
+    if (i < 0 && refresh == ListRefresh.running) return;
+    _target = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (i >= 0) {
         _play(context, i);
       } else {
+        final name = _finder.source?.name ?? 'this source';
         ScaffoldMessenger.of(context).note(
-          'That ${anime.unit} isn\'t on ${_finder.source?.name ?? 'this source'}',
+          refresh == ListRefresh.failed
+              ? 'Couldn\'t check $name for that ${anime.unit}'
+              : 'That ${anime.unit} isn\'t on $name',
         );
       }
     });
+    // A refresh that changed nothing doesn't draw by itself.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
   void dispose() {
     _prepareTimer?.cancel();
     _request?.removeListener(_onRequest);
+    for (final w in _waiting) {
+      w.complete();
+    }
     _finder.dispose();
     super.dispose();
   }
@@ -1089,21 +1191,22 @@ class _DetailScreenState extends State<DetailScreen> {
         source: source,
         episodes: _finder.episodes,
         index: index,
+        watch: _secondTry,
       );
     } else {
-      await openPlayer(
-        context,
-        PlayRequest.ready(
-          anime,
-          PlayList(
-            showKey: _showKey,
-            source: source,
-            episodes: _finder.episodes,
-            index: index,
-          ),
-          overShowPage: true,
+      final request = PlayRequest.ready(
+        anime,
+        PlayList(
+          showKey: _showKey,
+          source: source,
+          episodes: _finder.episodes,
+          index: index,
         ),
+        overShowPage: true,
       );
+      _attach(request);
+      // Closing it redraws this page (see [_onRequest]).
+      return openPlayer(context, request);
     }
     _playing = false;
     if (!mounted) return;

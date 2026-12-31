@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/anime.dart';
@@ -18,6 +20,14 @@ class PlayList {
   final List<SourceEpisode> episodes;
   final int index;
 }
+
+/// A second chance for an episode the source gave nothing for, once a list
+/// that's being refreshed is here: the episode to ask for (its link may have
+/// changed), or null when there's nothing new to try.
+typedef SecondTry = Future<SourceEpisode?> Function();
+
+/// Call it when asking for an episode, and what it gives when that failed.
+typedef WatchEpisode = SecondTry Function(SourceEpisode episode);
 
 /// An episode you asked to play. The player opens on it right away; whoever
 /// made it finds the episode behind it, and says so with [found] or
@@ -58,6 +68,31 @@ class PlayRequest extends ChangeNotifier {
   bool get closed => _closed;
   bool _closed = false;
 
+  /// The source's newer list of episodes, when one came in since.
+  List<SourceEpisode>? get newer => _newer;
+  List<SourceEpisode>? _newer;
+
+  void update(List<SourceEpisode> episodes) {
+    if (_closed || _list == null || identical(episodes, _newer)) return;
+    if (_newer == null && identical(episodes, _list!.episodes)) return;
+    _newer = episodes;
+    notifyListeners();
+  }
+
+  /// Set when the episodes come from a list that may be out of date.
+  WatchEpisode? watch;
+
+  /// Why the list couldn't be refreshed, if it couldn't.
+  String? Function()? refreshProblem;
+
+  /// Done once the source has answered for the video (or won't be asked).
+  Future<void> get answered => _answered.future;
+  final _answered = Completer<void>();
+
+  void answer() {
+    if (!_answered.isCompleted) _answered.complete();
+  }
+
   /// Looks for the episode again.
   VoidCallback? onRetry;
 
@@ -92,6 +127,7 @@ class PlayRequest extends ChangeNotifier {
   void close() {
     if (_closed) return;
     _closed = true;
+    answer();
     notifyListeners();
   }
 }

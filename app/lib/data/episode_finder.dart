@@ -1,9 +1,10 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 
 import '../engine/engine.dart';
 import 'anime.dart';
+import 'episode_lists.dart';
 import 'library.dart';
 import 'matching.dart';
 import 'source_links.dart';
@@ -19,6 +20,23 @@ enum FinderState {
   noMatch,
   failed,
 }
+
+/// What's happening behind a list that's already on screen.
+enum ListRefresh {
+  idle,
+
+  /// The saved list is showing while the source is asked for the current one.
+  running,
+
+  /// The source didn't answer, or listed nothing; the saved list stays.
+  failed,
+}
+
+typedef FetchEpisodes = Future<List<SourceEpisode>> Function(
+  SourceInfo source,
+  SourceShow show, {
+  int total,
+});
 
 /// Waits for all [futures], but once one answer is [good] only [grace]
 /// longer, so dead sources don't hold up a match. Missing answers are null.
@@ -54,8 +72,15 @@ Future<List<T?>> firstGood<T>(
 
 /// Finds a show's real episodes: uses the remembered source, or searches the
 /// installed ones for the best match.
+///
+/// A show opened before is [FinderState.ready] at once with its saved list,
+/// which is then refreshed in the background (see [refresh]).
 class EpisodeFinder extends ChangeNotifier {
-  EpisodeFinder(this.anime, {SourceLink? link}) : _fixed = link {
+  EpisodeFinder(
+    this.anime, {
+    SourceLink? link,
+    @visibleForTesting this._fetch = Engine.episodes,
+  }) : _fixed = link {
     Engine.sources.addListener(_onSources);
     _onSources();
   }
@@ -65,6 +90,8 @@ class EpisodeFinder extends ChangeNotifier {
   /// Set when the show was opened from a source's own catalogue.
   final SourceLink? _fixed;
 
+  final FetchEpisodes _fetch;
+
   static const _searchTimeout = Duration(seconds: 25);
   static const _detailTimeout = Duration(seconds: 40);
 
@@ -72,6 +99,20 @@ class EpisodeFinder extends ChangeNotifier {
   SourceLink? link;
   List<SourceEpisode> episodes = const [];
   String? problem;
+
+  /// The background refresh of a list that's already showing. Separate from
+  /// this finder's own notifications, which only come when the list or the
+  /// state changes: an unchanged refresh keeps the same [episodes] object and
+  /// is only heard here. A changed list is in place before this turns idle.
+  ValueListenable<ListRefresh> get refresh => _refresh;
+  final _refresh = ValueNotifier(ListRefresh.idle);
+
+  /// Asked before a list that's already showing is refreshed: the refresh
+  /// waits for the answer, so an episode you're opening gets the source first.
+  Future<void>? Function()? beforeRefresh;
+
+  /// Why the last refresh failed, while [refresh] says so.
+  String? refreshProblem;
 
   bool _started = false;
   bool _disposed = false;
@@ -90,6 +131,7 @@ class EpisodeFinder extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     Engine.sources.removeListener(_onSources);
+    _refresh.dispose();
     super.dispose();
   }
 
@@ -98,6 +140,12 @@ class EpisodeFinder extends ChangeNotifier {
     state = s;
     this.problem = problem;
     notifyListeners();
+  }
+
+  void _setRefresh(ListRefresh r, {String? problem}) {
+    if (_disposed) return;
+    refreshProblem = problem;
+    _refresh.value = r;
   }
 
   /// Starts once the installed sources are known.
@@ -139,6 +187,7 @@ class EpisodeFinder extends ChangeNotifier {
       return _load(saved, generation);
     }
     link = null;
+    _setRefresh(ListRefresh.idle);
     _set(FinderState.searching);
 
     final last = SourceLinks.lastSource(manga: anime.manga);
@@ -212,38 +261,89 @@ class EpisodeFinder extends ChangeNotifier {
         !installed.any((s) => s.key == key);
   }
 
+  /// Keeps [l] as this show's source. It never replaces one you have for a
+  /// source that's merely not there now, unless you chose it.
+  void _remember(SourceLink l, {required bool chosen}) {
+    final saved = SourceLinks.of(_showKey);
+    if (chosen ||
+        saved == null ||
+        saved.sourceKey == l.sourceKey ||
+        l == _fixed ||
+        _uninstalled(saved.sourceKey)) {
+      SourceLinks.save(_showKey, l);
+    }
+  }
+
   Future<void> _load(
     SourceLink l,
     int generation, {
     bool chosen = false,
   }) async {
+    // Asked again for what's already showing: leave it there meanwhile.
+    final showing =
+        state == FinderState.ready &&
+        episodes.isNotEmpty &&
+        link?.sourceKey == l.sourceKey &&
+        link?.show.url == l.show.url;
     link = l;
-    episodes = const [];
-    _set(FinderState.loading);
+    if (!showing) {
+      episodes = const [];
+      _setRefresh(ListRefresh.idle);
+      _set(FinderState.loading);
+      if (_installed(l.sourceKey) != null) {
+        final stored = await EpisodeLists.read(l);
+        if (_disposed || generation != _generation) return;
+        if (stored != null) episodes = stored;
+      }
+    }
+    final kept = episodes.isNotEmpty;
+    if (kept) {
+      // It answered before, so your choice counts even if it's down now.
+      if (chosen) _remember(l, chosen: true);
+      _setRefresh(ListRefresh.running);
+      if (!showing) _set(FinderState.ready);
+      final wait = beforeRefresh?.call();
+      if (wait != null) {
+        await wait;
+        if (_disposed || generation != _generation) return;
+      }
+    }
     try {
       final source = _installed(l.sourceKey);
       if (source == null) throw const RepoError('This source isn\'t installed');
-      final found = await Engine.episodes(
+      final found = await _fetch(
         source,
         l.show,
         total: anime.episodes,
       ).timeout(_detailTimeout);
-      if (_disposed || generation != _generation) return;
-      // Only a match that actually answered is worth remembering, and it
-      // never replaces one you have for a source that's merely not there now.
-      final saved = SourceLinks.of(_showKey);
-      if (chosen ||
-          saved == null ||
-          saved.sourceKey == l.sourceKey ||
-          l == _fixed ||
-          _uninstalled(saved.sourceKey)) {
-        SourceLinks.save(_showKey, l);
+      if (generation != _generation) return;
+      final changed = !EpisodeLists.same(found, episodes);
+      // Also when the page was closed meanwhile: it's there next time.
+      if (changed) unawaited(EpisodeLists.save(l, found));
+      if (_disposed) return;
+      // Only a match that actually answered is worth remembering.
+      _remember(l, chosen: chosen);
+      if (kept && found.isEmpty) {
+        _setRefresh(
+          ListRefresh.failed,
+          problem: 'The source listed no ${anime.unit}s this time',
+        );
+        return;
+      }
+      if (kept && !changed) {
+        _setRefresh(ListRefresh.idle);
+        return;
       }
       episodes = found;
+      _setRefresh(ListRefresh.idle);
       _set(FinderState.ready);
     } catch (e) {
       if (_disposed || generation != _generation) return;
-      _set(FinderState.failed, problem: sourceProblem(e));
+      if (kept) {
+        _setRefresh(ListRefresh.failed, problem: sourceProblem(e));
+      } else {
+        _set(FinderState.failed, problem: sourceProblem(e));
+      }
     }
   }
 }

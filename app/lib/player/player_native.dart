@@ -189,8 +189,8 @@ class _PlayerScreenState extends State<_PlayerScreen>
     });
     try {
       if (debugOpenVideo == null) _startPlayer();
+      _request.addListener(_onRequest);
       if (_list == null) {
-        _request.addListener(_onRequest);
         _wait();
       } else {
         _findVideos();
@@ -267,11 +267,11 @@ class _PlayerScreenState extends State<_PlayerScreen>
   }
 
   void _onRequest() {
-    if (!mounted || _list != null) return;
+    if (!mounted) return;
+    if (_list != null) return _takeNewer();
     final list = _request.list;
     if (list != null) {
       _giveUp?.cancel();
-      _request.removeListener(_onRequest);
       _list = list;
       _index = list.index;
       _findVideos();
@@ -327,7 +327,73 @@ class _PlayerScreenState extends State<_PlayerScreen>
     if (mounted) setState(() {});
   }
 
+  /// Swaps in the newer list around the episode that's playing.
+  void _takeNewer() {
+    final list = _list, newer = _request.newer;
+    if (list == null || newer == null || identical(newer, list.episodes)) {
+      return;
+    }
+    final now = _episode;
+    var i = newer.indexWhere((e) => e.url == now.url);
+    if (i < 0 && now.number != null) {
+      i = newer.indexWhere((e) => e.number == now.number);
+    }
+    // It's gone from the list: keep the one it came from.
+    if (i < 0) return;
+    setState(() => _use(newer, i));
+  }
+
+  void _use(List<SourceEpisode> episodes, int index) {
+    _list = PlayList(
+      showKey: _showKey,
+      source: _source,
+      episodes: episodes,
+      index: index,
+    );
+    _index = index;
+  }
+
   // ------------------------------------------------------------- loading
+
+  /// What to try when the source gives nothing; used once per episode.
+  SecondTry? _secondTry;
+
+  /// Waiting for the refreshed list before giving up.
+  bool _checking = false;
+
+  /// Nothing to play: one more try if the refreshed list has news, else says
+  /// so. [empty]: the source gave no video at all.
+  Future<void> _noVideo(
+    String problem, {
+    bool empty = false,
+    bool onlyNewLink = false,
+  }) async {
+    final second = _secondTry;
+    _secondTry = null;
+    if (second != null) {
+      final generation = ++_generation;
+      setState(() {
+        _finding = _checking = true;
+        _problem = null;
+        _started = false;
+      });
+      final again = await second();
+      if (!mounted || generation != _generation) return;
+      _checking = false;
+      if (again != null && (!onlyNewLink || again.url != _episode.url)) {
+        _use([..._episodes]..[_index] = again, _index);
+        return _findVideos(fresh: true, again: true);
+      }
+      // Many sources give an empty answer when you're offline.
+      final why = empty ? _request.refreshProblem?.call() : null;
+      if (why != null) problem = '${_source.name}: $why';
+    }
+    setState(() {
+      _finding = false;
+      _controls = true;
+      _problem = problem;
+    });
+  }
 
   /// The servers were asked for a while ago, so their links may be old.
   bool _fromCache = false;
@@ -335,8 +401,10 @@ class _PlayerScreenState extends State<_PlayerScreen>
   /// The next episode's servers have been asked for.
   bool _preparedNext = false;
 
-  Future<void> _findVideos({bool fresh = false}) async {
+  Future<void> _findVideos({bool fresh = false, bool again = false}) async {
     final generation = ++_generation;
+    _checking = false;
+    _secondTry = null;
     _giveUp?.cancel();
     _cancelCountdown();
     setState(() {
@@ -357,6 +425,7 @@ class _PlayerScreenState extends State<_PlayerScreen>
     final local = Downloads.instance.of(_showKey, _episode);
     if (local != null && local.done && !_online) {
       if (!mounted || generation != _generation) return;
+      _request.answer();
       _videos = [local.asVideo];
       await _open(
         _videos.first,
@@ -365,6 +434,7 @@ class _PlayerScreenState extends State<_PlayerScreen>
       );
       return;
     }
+    if (!again) _secondTry = _request.watch?.call(_episode);
     try {
       final cache = VideoCache.instance;
       _fromCache = !fresh && cache.kept(_source, _episode) != null;
@@ -372,12 +442,13 @@ class _PlayerScreenState extends State<_PlayerScreen>
           .get(_source, _episode, fresh: fresh)
           .timeout(_findTimeout);
       if (!mounted || generation != _generation) return;
+      _request.answer();
       _videos = videos;
       if (videos.isEmpty) {
-        setState(() {
-          _finding = false;
-          _problem = '${_source.name} has no video for this episode';
-        });
+        await _noVideo(
+          '${_source.name} has no video for this episode',
+          empty: true,
+        );
         return;
       }
       final quality = AppSettings.quality;
@@ -392,12 +463,12 @@ class _PlayerScreenState extends State<_PlayerScreen>
       );
     } catch (e) {
       if (!mounted || generation != _generation) return;
-      setState(() {
-        _finding = false;
-        _problem = e is TimeoutException
+      _request.answer();
+      await _noVideo(
+        e is TimeoutException
             ? '${_source.name} took too long to answer'
-            : '${_source.name}: ${sourceProblem(e)}';
-      });
+            : '${_source.name}: ${sourceProblem(e)}',
+      );
     }
   }
 
@@ -562,12 +633,12 @@ class _PlayerScreenState extends State<_PlayerScreen>
     debugPrint('Player: gave up ($why)');
     _generation++;
     _player?.stop();
-    setState(() {
-      _controls = true;
-      _problem = _videos.length > 1
+    _noVideo(
+      _videos.length > 1
           ? 'None of the ${_videos.length} servers worked'
-          : 'This video couldn\'t play. The server may be down';
-    });
+          : 'This video couldn\'t play. The server may be down',
+      onlyNewLink: true,
+    );
   }
 
   static bool _isLocal(SourceVideo v) => !v.url.startsWith('http');
@@ -1423,6 +1494,8 @@ class _PlayerScreenState extends State<_PlayerScreen>
     if (_started) return const Center(child: _Ring());
     final text = _list == null
         ? _request.status
+        : _checking
+        ? 'Checking for a newer link…'
         : _finding
         ? 'Finding the video…'
         : _current?.label ?? '';

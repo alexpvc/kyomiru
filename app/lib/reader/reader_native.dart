@@ -11,6 +11,7 @@ import '../data/history.dart';
 import '../data/progress.dart';
 import '../data/reading.dart';
 import '../engine/engine.dart';
+import '../player/play_request.dart';
 import '../player/window.dart';
 import '../theme.dart';
 import '../widgets/note.dart';
@@ -28,6 +29,7 @@ Future<void> openReader(
   required SourceInfo source,
   required List<SourceEpisode> episodes,
   required int index,
+  WatchEpisode? watch,
 }) async {
   final navigator = Navigator.of(context, rootNavigator: true);
   var store = _store;
@@ -48,7 +50,7 @@ Future<void> openReader(
         chapters: episodes,
         index: index,
         store: store!,
-        findPages: Engine.pages,
+        findPages: twice(Engine.pages, watch),
       ),
     ),
   );
@@ -58,6 +60,24 @@ typedef FindPages = Future<List<SourcePageImage>> Function(
   SourceInfo source,
   SourceEpisode chapter,
 );
+
+/// Asks once more when a chapter gives nothing and the list it came from has
+/// been refreshed since.
+FindPages twice(FindPages find, WatchEpisode? watch) => watch == null
+    ? find
+    : (source, chapter) async {
+        final second = watch(chapter);
+        try {
+          final pages = await find(source, chapter);
+          if (pages.isNotEmpty) return pages;
+        } catch (_) {
+          final again = await second();
+          if (again == null) rethrow;
+          return find(source, again);
+        }
+        final again = await second();
+        return again == null ? const [] : find(source, again);
+      };
 
 class ReaderScreen extends StatefulWidget {
   const ReaderScreen({
