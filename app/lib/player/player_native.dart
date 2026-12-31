@@ -17,56 +17,44 @@ import '../data/skip_times.dart';
 import '../data/video_cache.dart';
 import '../engine/engine.dart';
 import '../theme.dart';
+import '../widgets/motion.dart';
+import '../widgets/net_image.dart';
+import 'play_request.dart';
 import 'window.dart';
 
-/// Opens the full-screen player on one episode of a show.
-Future<void> openPlayer(
-  BuildContext context, {
-  required Anime anime,
-  required String showKey,
-  required SourceInfo source,
-  required List<SourceEpisode> episodes,
-  required int index,
-}) async {
+/// Tests have no mpv: when set, videos go here instead of to a real player.
+@visibleForTesting
+void Function(SourceVideo video, Duration? at)? debugOpenVideo;
+
+/// Counts players, so one that closed doesn't turn the next one's screen.
+int _players = 0;
+
+/// Opens the full-screen player, also when the episode is still being looked
+/// for. Closes [request] when you leave.
+Future<void> openPlayer(BuildContext context, PlayRequest request) async {
+  final me = ++_players;
   final wasPortrait = MediaQuery.orientationOf(context) == Orientation.portrait;
   await Navigator.of(context, rootNavigator: true).push(
-    MaterialPageRoute<void>(
-      builder: (_) => _PlayerScreen(
-        anime: anime,
-        showKey: showKey,
-        source: source,
-        episodes: episodes,
-        index: index,
-      ),
-    ),
+    MaterialPageRoute<void>(builder: (_) => _PlayerScreen(request: request)),
   );
+  request.close();
   // Turn back the way the phone was: a phone lying flat would otherwise stay
   // sideways. Then let it rotate freely again.
   if (wasPortrait) {
+    if (me != _players) return;
     await SystemChrome.setPreferredOrientations(const [
       DeviceOrientation.portraitUp,
     ]);
     await Future<void>.delayed(const Duration(milliseconds: 800));
   }
+  if (me != _players) return;
   await SystemChrome.setPreferredOrientations(const []);
 }
 
 class _PlayerScreen extends StatefulWidget {
-  const _PlayerScreen({
-    required this.anime,
-    required this.showKey,
-    required this.source,
-    required this.episodes,
-    required this.index,
-  });
+  const _PlayerScreen({required this.request});
 
-  final Anime anime;
-
-  /// How the show is known in the library and in saved positions.
-  final String showKey;
-  final SourceInfo source;
-  final List<SourceEpisode> episodes;
-  final int index;
+  final PlayRequest request;
 
   @override
   State<_PlayerScreen> createState() => _PlayerScreenState();
@@ -78,7 +66,17 @@ class _PlayerScreenState extends State<_PlayerScreen>
   VideoController? _video;
   final _subs = <StreamSubscription<void>>[];
 
-  late int _index = widget.index;
+  PlayRequest get _request => widget.request;
+
+  /// What's playing; null while the episode is being looked for.
+  late PlayList? _list = _request.list;
+  late int _index = _list?.index ?? 0;
+
+  Anime get _anime => _request.anime;
+  String get _showKey => _list!.showKey;
+  SourceInfo get _source => _list!.source;
+  List<SourceEpisode> get _episodes => _list?.episodes ?? const [];
+
   List<SourceVideo> _videos = const [];
   SourceVideo? _current;
 
@@ -153,8 +151,12 @@ class _PlayerScreenState extends State<_PlayerScreen>
   static const _findTimeout = Duration(seconds: 40);
   static const _startTimeout = Duration(seconds: 40);
 
-  SourceEpisode get _episode => widget.episodes[_index];
-  bool get _hasNext => _index < widget.episodes.length - 1;
+  /// The longest to look for the episode itself (searching several sources
+  /// takes a while), so nothing ever loads forever.
+  static const _lookTimeout = Duration(seconds: 90);
+
+  SourceEpisode get _episode => _episodes[_index];
+  bool get _hasNext => _index < _episodes.length - 1;
   bool get _playing => _player?.state.playing ?? false;
 
   String _labelOf(SourceEpisode e) {
@@ -186,60 +188,102 @@ class _PlayerScreenState extends State<_PlayerScreen>
       if (mounted) setState(() => _pipSupported = ok);
     });
     try {
-      // The libmpv inside the app. (The engine's own Mpv.ensure() would
-      // download another copy from its author's server.)
-      MediaKit.ensureInitialized();
-      // libass draws the styled subtitles fansubs use. Android gives it no
-      // fonts, so the app brings one.
-      final player = Player(
-        configuration: const PlayerConfiguration(
-          libass: true,
-          libassAndroidFont: 'assets/fonts/roboto-regular.ttf',
-          libassAndroidFontName: 'Roboto',
-        ),
-      );
-      _player = player;
-      _video = VideoController(player);
-      _subs.addAll([
-        player.stream.playing.listen((playing) {
-          PlayerWindow.keepScreenOn(playing);
-          if (!playing) {
-            _savePosition();
-            // A paused picture without controls looks frozen.
-            if (_started && _countdown == null) _controls = true;
-          }
-          _updatePip();
-          _scheduleHide();
-          _refresh();
-        }),
-        player.stream.buffering.listen((_) => _refresh()),
-        player.stream.completed.listen((done) {
-          if (done) _onCompleted();
-        }),
-        player.stream.duration.listen((d) {
-          if (d > Duration.zero) {
-            _markStarted();
-            _askSkips(d);
-          }
-        }),
-        player.stream.width.listen((w) {
-          if ((w ?? 0) > 0) _markStarted();
-          _updatePip();
-        }),
-        player.stream.position.listen(_onPosition),
-        player.stream.tracks.listen((t) {
-          _chooseTracks(t);
-          _refresh();
-        }),
-        player.stream.error.listen(_onError),
-      ]);
-      _watch = Timer.periodic(const Duration(seconds: 1), (_) => _checkStall());
-      _setSubtitleScale(Playback.subtitleScale);
-      _findVideos();
+      if (debugOpenVideo == null) _startPlayer();
+      if (_list == null) {
+        _request.addListener(_onRequest);
+        _wait();
+      } else {
+        _findVideos();
+      }
     } catch (e) {
       _finding = false;
       _problem = 'The player could not start: $e';
     }
+  }
+
+  void _startPlayer() {
+    // The libmpv inside the app. (The engine's own Mpv.ensure() would
+    // download another copy from its author's server.)
+    MediaKit.ensureInitialized();
+    // libass draws the styled subtitles fansubs use. Android gives it no
+    // fonts, so the app brings one.
+    final player = Player(
+      configuration: const PlayerConfiguration(
+        libass: true,
+        libassAndroidFont: 'assets/fonts/roboto-regular.ttf',
+        libassAndroidFontName: 'Roboto',
+      ),
+    );
+    _player = player;
+    _video = VideoController(player);
+    _subs.addAll([
+      player.stream.playing.listen((playing) {
+        PlayerWindow.keepScreenOn(playing);
+        if (!playing) {
+          _savePosition();
+          // A paused picture without controls looks frozen.
+          if (_started && _countdown == null) _controls = true;
+        }
+        _updatePip();
+        _scheduleHide();
+        _refresh();
+      }),
+      player.stream.buffering.listen((_) => _refresh()),
+      player.stream.completed.listen((done) {
+        if (done) _onCompleted();
+      }),
+      player.stream.duration.listen((d) {
+        if (d > Duration.zero) {
+          _markStarted();
+          _askSkips(d);
+        }
+      }),
+      player.stream.width.listen((w) {
+        if ((w ?? 0) > 0) _markStarted();
+        _updatePip();
+      }),
+      player.stream.position.listen(_onPosition),
+      player.stream.tracks.listen((t) {
+        _chooseTracks(t);
+        _refresh();
+      }),
+      player.stream.error.listen(_onError),
+    ]);
+    _watch = Timer.periodic(const Duration(seconds: 1), (_) => _checkStall());
+    _setSubtitleScale(Playback.subtitleScale);
+  }
+
+  // ------------------------------------------------ looking for the episode
+
+  /// Waits for the episode, but not forever.
+  void _wait() {
+    _giveUp?.cancel();
+    _giveUp = Timer(
+      _lookTimeout,
+      () => _request.failed('This is taking too long'),
+    );
+    // It may have failed before this screen was there.
+    if (_request.problem != null) _onRequest();
+  }
+
+  void _onRequest() {
+    if (!mounted || _list != null) return;
+    final list = _request.list;
+    if (list != null) {
+      _giveUp?.cancel();
+      _request.removeListener(_onRequest);
+      _list = list;
+      _index = list.index;
+      _findVideos();
+      return;
+    }
+    final problem = _request.problem;
+    if (problem != null) _giveUp?.cancel();
+    setState(() {
+      _problem = problem;
+      _finding = problem == null;
+      _controls = true;
+    });
   }
 
   @override
@@ -247,6 +291,7 @@ class _PlayerScreenState extends State<_PlayerScreen>
     // Not right now: the screens underneath can't redraw while this one is
     // being taken down.
     _savePosition(later: true);
+    _request.removeListener(_onRequest);
     _generation++;
     _hide?.cancel();
     _giveUp?.cancel();
@@ -309,29 +354,29 @@ class _PlayerScreenState extends State<_PlayerScreen>
       _skipNow = null;
     });
     await _player?.stop();
-    final local = Downloads.instance.of(widget.showKey, _episode);
+    final local = Downloads.instance.of(_showKey, _episode);
     if (local != null && local.done && !_online) {
       if (!mounted || generation != _generation) return;
       _videos = [local.asVideo];
       await _open(
         _videos.first,
-        at: Playback.of(widget.showKey, _episode)?.position,
+        at: Playback.of(_showKey, _episode)?.position,
         resumed: true,
       );
       return;
     }
     try {
       final cache = VideoCache.instance;
-      _fromCache = !fresh && cache.kept(widget.source, _episode) != null;
+      _fromCache = !fresh && cache.kept(_source, _episode) != null;
       final videos = await cache
-          .get(widget.source, _episode, fresh: fresh)
+          .get(_source, _episode, fresh: fresh)
           .timeout(_findTimeout);
       if (!mounted || generation != _generation) return;
       _videos = videos;
       if (videos.isEmpty) {
         setState(() {
           _finding = false;
-          _problem = '${widget.source.name} has no video for this episode';
+          _problem = '${_source.name} has no video for this episode';
         });
         return;
       }
@@ -340,9 +385,9 @@ class _PlayerScreenState extends State<_PlayerScreen>
         pickVideo(
           videos,
           quality: quality,
-          lastServer: Playback.serverFor(widget.source.key, quality),
+          lastServer: Playback.serverFor(_source.key, quality),
         ),
-        at: Playback.of(widget.showKey, _episode)?.position,
+        at: Playback.of(_showKey, _episode)?.position,
         resumed: true,
       );
     } catch (e) {
@@ -350,8 +395,8 @@ class _PlayerScreenState extends State<_PlayerScreen>
       setState(() {
         _finding = false;
         _problem = e is TimeoutException
-            ? '${widget.source.name} took too long to answer'
-            : '${widget.source.name}: ${sourceProblem(e)}';
+            ? '${_source.name} took too long to answer'
+            : '${_source.name}: ${sourceProblem(e)}';
       });
     }
   }
@@ -407,6 +452,7 @@ class _PlayerScreenState extends State<_PlayerScreen>
       }
       await _applyHeight();
       if (!mounted || generation != _generation) return;
+      debugOpenVideo?.call(video, at);
       await _player?.open(
         Media(video.url, httpHeaders: video.headers, start: at),
       );
@@ -463,6 +509,11 @@ class _PlayerScreenState extends State<_PlayerScreen>
 
   /// Try again: from the same spot when the video had started.
   void _retry() {
+    if (_list == null) {
+      _request.retry();
+      if (_request.waiting) _wait();
+      return;
+    }
     final video = _current;
     if (video != null && _started) {
       _open(video, at: _player?.state.position);
@@ -522,7 +573,7 @@ class _PlayerScreenState extends State<_PlayerScreen>
   static bool _isLocal(SourceVideo v) => !v.url.startsWith('http');
 
   void _goTo(int index) {
-    if (index < 0 || index >= widget.episodes.length) return;
+    if (index < 0 || index >= _episodes.length) return;
     _savePosition();
     _online = false;
     _index = index;
@@ -533,8 +584,8 @@ class _PlayerScreenState extends State<_PlayerScreen>
 
   /// Looks up the skippable parts once the episode's length is known.
   Future<void> _askSkips(Duration length) async {
-    final id = widget.anime.id;
-    if (_skipsAsked || id == null || widget.anime.manga) return;
+    final id = _anime.id;
+    if (_skipsAsked || id == null || _anime.manga) return;
     _skipsAsked = true;
     final generation = _generation;
     final spans = await SkipTimes.find(
@@ -575,9 +626,9 @@ class _PlayerScreenState extends State<_PlayerScreen>
     final current = _current;
     // Asking would stop the little server this video comes from.
     if (current != null && VideoCache.isInternal(current)) return;
-    final next = widget.episodes[_index + 1];
-    if (Downloads.instance.of(widget.showKey, next)?.done ?? false) return;
-    unawaited(VideoCache.instance.prepare(widget.source, next));
+    final next = _episodes[_index + 1];
+    if (Downloads.instance.of(_showKey, next)?.done ?? false) return;
+    unawaited(VideoCache.instance.prepare(_source, next));
   }
 
   /// Remembers where you are, and records the episode as watched near its
@@ -592,8 +643,8 @@ class _PlayerScreenState extends State<_PlayerScreen>
     final openedAt = _openedAt;
     if (position == Duration.zero && openedAt != null) return;
     final episode = _episode;
-    final showKey = widget.showKey;
-    final anime = widget.anime;
+    final showKey = _showKey;
+    final anime = _anime;
     void save() {
       Playback.save(showKey, episode, position, duration);
       if (isWatched(position, duration)) _record(anime, episode);
@@ -877,7 +928,7 @@ class _PlayerScreenState extends State<_PlayerScreen>
           if (_videos.length == 1 && _isLocal(_videos.first))
             _choice(
               context,
-              'Stream from ${widget.source.name}',
+              'Stream from ${_source.name}',
               selected: false,
               onTap: () {
                 Navigator.pop(context);
@@ -894,7 +945,7 @@ class _PlayerScreenState extends State<_PlayerScreen>
       // Same server: only reopen it when the quality changed.
       if (_height == heightBefore) return;
     } else if (!_isLocal(picked)) {
-      Playback.saveServer(widget.source.key, AppSettings.quality, picked.label);
+      Playback.saveServer(_source.key, AppSettings.quality, picked.label);
     }
     _failed.remove(picked);
     await _open(picked, at: _started ? _player?.state.position : _openedAt);
@@ -1192,6 +1243,17 @@ class _PlayerScreenState extends State<_PlayerScreen>
             fit: StackFit.expand,
             children: [
               if (video != null) Video(controller: video),
+              if (!_pip)
+                IgnorePointer(
+                  child: AnimatedSwitcher(
+                    duration: Duration(
+                      milliseconds: reduceMotion(context) ? 0 : 250,
+                    ),
+                    child: _started
+                        ? const SizedBox.expand()
+                        : _Backdrop(anime: _anime),
+                  ),
+                ),
               // The floating window shows only the picture.
               if (!_pip) ...[
                 GestureDetector(
@@ -1315,7 +1377,7 @@ class _PlayerScreenState extends State<_PlayerScreen>
               ),
               const SizedBox(height: 4),
               Text(
-                _hasNext ? _labelOf(widget.episodes[_index + 1]) : '',
+                _hasNext ? _labelOf(_episodes[_index + 1]) : '',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.titleSmall,
@@ -1354,27 +1416,51 @@ class _PlayerScreenState extends State<_PlayerScreen>
     );
   }
 
+  String get _label => _list == null ? _request.label : _labelOf(_episode);
+
   Widget _busyView(BuildContext context) {
-    final text = _finding
+    // A pause in the middle of a video: only the ring.
+    if (_started) return const Center(child: _Ring());
+    final text = _list == null
+        ? _request.status
+        : _finding
         ? 'Finding the video…'
-        : !_started
-        ? _current?.label
-        : null;
+        : _current?.label ?? '';
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const CircularProgressIndicator(),
-          if (text != null) ...[
-            const SizedBox(height: 16),
-            Text(text, style: const TextStyle(color: Colors.white70)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 72),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const _Ring(),
+            if (_label.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              Text(
+                _label,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(color: Colors.white),
+              ),
+            ],
+            const SizedBox(height: 6),
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: Colors.white70),
+            ),
           ],
-        ],
+        ),
       ),
     );
   }
 
   Widget _problemView(BuildContext context) {
+    final retry = _list != null || _request.canRetry;
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
@@ -1389,18 +1475,23 @@ class _PlayerScreenState extends State<_PlayerScreen>
               style: const TextStyle(color: Colors.white),
             ),
             const SizedBox(height: 16),
-            if (_player != null)
-              Wrap(
-                spacing: 8,
-                children: [
+            Wrap(
+              spacing: 8,
+              children: [
+                if (retry && (_player != null || debugOpenVideo != null))
                   FilledButton(onPressed: _retry, child: const Text('Retry')),
-                  if (_videos.length > 1)
-                    OutlinedButton(
-                      onPressed: _pickServer,
-                      child: const Text('Servers'),
-                    ),
-                ],
-              ),
+                if (_videos.length > 1)
+                  OutlinedButton(
+                    onPressed: _pickServer,
+                    child: const Text('Servers'),
+                  ),
+                if (_request.overShowPage && !_started)
+                  OutlinedButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Show page'),
+                  ),
+              ],
+            ),
           ],
         ),
       ),
@@ -1447,16 +1538,18 @@ class _PlayerScreenState extends State<_PlayerScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          _labelOf(_episode),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            color: Colors.white,
+                        // While loading, it's in the middle.
+                        if (!busy || _started)
+                          Text(
+                            _label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: Colors.white,
+                            ),
                           ),
-                        ),
                         Text(
-                          widget.anime.title,
+                          _anime.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
@@ -1619,5 +1712,39 @@ class _PlayerScreenState extends State<_PlayerScreen>
     final m = d.inMinutes % 60;
     final s = two(d.inSeconds % 60);
     return d.inHours > 0 ? '${d.inHours}:${two(m)}:$s' : '$m:$s';
+  }
+}
+
+/// The quiet "working on it" ring.
+class _Ring extends StatelessWidget {
+  const _Ring();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.square(
+    dimension: 36,
+    child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white70),
+  );
+}
+
+/// The show's own picture, dimmed, until the video starts.
+class _Backdrop extends StatelessWidget {
+  const _Backdrop({required this.anime});
+
+  final Anime anime;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = anime.bannerUrl ?? anime.coverUrl;
+    const plain = ColoredBox(color: Colors.black);
+    if (url == null) return const SizedBox.expand(child: plain);
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          NetImage(url, placeholder: plain),
+          const ColoredBox(color: Color(0xC7000000)),
+        ],
+      ),
+    );
   }
 }

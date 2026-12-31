@@ -15,11 +15,15 @@ Future<void> playDownload(BuildContext context, Download d) async {
   final list = Downloads.instance.ofShow(d.showKey);
   await openPlayer(
     context,
-    anime: d.anime,
-    showKey: d.showKey,
-    source: d.source,
-    episodes: [for (final x in list) x.episode],
-    index: list.indexOf(d),
+    PlayRequest.ready(
+      d.anime,
+      PlayList(
+        showKey: d.showKey,
+        source: d.source,
+        episodes: [for (final x in list) x.episode],
+        index: list.indexOf(d),
+      ),
+    ),
   );
 }
 

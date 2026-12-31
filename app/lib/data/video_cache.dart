@@ -12,7 +12,8 @@ typedef FindVideos = Future<List<SourceVideo>> Function(
 class VideoCache {
   VideoCache(this._find, {this.keep = const Duration(minutes: 15)});
 
-  static final instance = VideoCache(Engine.videos);
+  /// Tests replace it.
+  static VideoCache instance = VideoCache(Engine.videos);
 
   final FindVideos _find;
 

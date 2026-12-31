@@ -161,16 +161,20 @@ void main() {
       ),
     );
     AlertOpener.start(null);
-    DetailScreen page() => tester.widget(find.byType(DetailScreen));
+    DetailScreen page() =>
+        tester.widget(find.byType(DetailScreen, skipOffstage: false));
 
     await tap({'id': 1, 'title': 'Show 1', 'episode': 5});
     expect(page().anime.id, 1);
     expect(page().play, (number: 5.0, url: null));
+    // The player is already up, over that page.
+    expect(find.byTooltip('Previous episode'), findsOneWidget);
 
     // Another alert replaces that page instead of piling up.
     await tap({'id': 2, 'title': 'Show 2'});
     expect(page().anime.id, 2);
     expect(page().play, isNull);
+    expect(find.byTooltip('Previous episode'), findsNothing);
     AlertOpener.navigator.currentState!.pop();
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));

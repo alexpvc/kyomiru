@@ -2,8 +2,11 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../data/anime.dart';
 import '../data/episode_alerts.dart';
+import '../data/history.dart' show episodeName;
 import '../data/update_alerts.dart';
+import '../player/player.dart';
 import '../widgets/update_dialog.dart';
 import 'detail_screen.dart';
 
@@ -31,20 +34,24 @@ class AlertOpener {
 
   static Future<void> show(AlertOpen open) async {
     final tap = ++_tap;
+    final episode = open.episode;
+    if (episode != null) {
+      final nav = await _home(tap);
+      unawaited(
+        nav?.push(
+          MaterialPageRoute<void>(
+            builder: (_) => _AlertEpisode(open: open, episode: episode),
+          ),
+        ),
+      );
+      return;
+    }
     final anime = await EpisodeAlerts.showFor(open);
     final nav = await _home(tap);
     if (nav == null) return;
-    final episode = open.episode;
     unawaited(
       nav.push(
-        MaterialPageRoute<void>(
-          builder: (_) => DetailScreen(
-            anime: anime,
-            play: episode == null
-                ? null
-                : (number: episode.toDouble(), url: null),
-          ),
-        ),
+        MaterialPageRoute<void>(builder: (_) => DetailScreen(anime: anime)),
       ),
     );
   }
@@ -87,5 +94,54 @@ class AlertOpener {
     return context != null &&
         navigator.currentState != null &&
         !(MediaQuery.maybeSizeOf(context)?.isEmpty ?? true);
+  }
+}
+
+/// The page under an alert's Watch button. The player opens over it at once,
+/// with the title and cover the alert knew; the show itself may have to be
+/// looked up first.
+class _AlertEpisode extends StatefulWidget {
+  const _AlertEpisode({required this.open, required this.episode});
+
+  final AlertOpen open;
+  final int episode;
+
+  @override
+  State<_AlertEpisode> createState() => _AlertEpisodeState();
+}
+
+class _AlertEpisodeState extends State<_AlertEpisode> {
+  late final _request = PlayRequest(
+    EpisodeAlerts.fromAlert(widget.open),
+    label: episodeName('', widget.episode.toDouble()),
+    overShowPage: true,
+  );
+  Anime? _anime;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(openPlayer(context, _request));
+    });
+    EpisodeAlerts.showFor(widget.open).then((anime) {
+      if (mounted) setState(() => _anime = anime);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final anime = _anime;
+    if (anime == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(widget.open.title)),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+    return DetailScreen(
+      anime: anime,
+      play: (number: widget.episode.toDouble(), url: null),
+      request: _request,
+    );
   }
 }

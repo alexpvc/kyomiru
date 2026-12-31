@@ -133,16 +133,19 @@ class EpisodeAlerts {
       final found = await AniList.byId(open.id).timeout(wait);
       if (found != null) return found;
     } catch (_) {}
-    return Anime(
-      id: open.id,
-      title: open.title,
-      coverUrl: open.cover,
-      color: const Color(0xFF5B6CFF),
-      episodes: 0,
-      genres: const [],
-      description: '',
-    );
+    return fromAlert(open);
   }
+
+  /// The show, as far as the alert itself knows it.
+  static Anime fromAlert(AlertOpen open) => Anime(
+    id: open.id,
+    title: open.title,
+    coverUrl: open.cover,
+    color: const Color(0xFF5B6CFF),
+    episodes: 0,
+    genres: const [],
+    description: '',
+  );
 
   /// Test builds: shows [count] alerts right away, for shows you're watching
   /// (or two well-known ones). They look and work like real ones.

@@ -50,6 +50,8 @@ class DetailScreen extends StatefulWidget {
     this.heroTag,
     this.link,
     this.play,
+    this.request,
+    @visibleForTesting this.finder,
   });
 
   final Anime anime;
@@ -63,6 +65,12 @@ class DetailScreen extends StatefulWidget {
   /// Play this as soon as the episodes are here.
   final PlayTarget? play;
 
+  /// The player waiting for [play], when it was opened before this page.
+  final PlayRequest? request;
+
+  /// Stands in for the real one in tests.
+  final EpisodeFinder? finder;
+
   @override
   State<DetailScreen> createState() => _DetailScreenState();
 }
@@ -72,7 +80,8 @@ class _DetailScreenState extends State<DetailScreen> {
   bool get _manga => anime.manga;
   String? get heroTag => widget.heroTag;
 
-  late final _finder = EpisodeFinder(widget.anime, link: widget.link);
+  late final _finder =
+      widget.finder ?? EpisodeFinder(widget.anime, link: widget.link);
 
   EpisodeFilter _filter = EpisodeFilter.all;
 
@@ -90,13 +99,126 @@ class _DetailScreenState extends State<DetailScreen> {
   /// Still to be played by itself.
   late PlayTarget? _target = widget.play;
 
+  /// The player that opened before its episode was here.
+  PlayRequest? _request;
+
   @override
   void initState() {
     super.initState();
     _finder
       ..addListener(_autoPlay)
       ..addListener(_prepare);
-    _autoPlay();
+    final target = _target;
+    if (target == null || _manga) {
+      _autoPlay();
+      return;
+    }
+    // The player comes up at once, over this page; the episode follows.
+    _target = null;
+    _playing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final waiting = widget.request;
+      final request =
+          (waiting ??
+                PlayRequest(
+                  anime,
+                  label: target.number == null
+                      ? ''
+                      : episodeName('', target.number),
+                  overShowPage: true,
+                ))
+            ..anime = anime
+            ..onRetry = (() => _lookAgain(target))
+            ..addListener(_onRequest);
+      _request = request;
+      _find(target);
+      // Left before this page was ready.
+      if (request.closed) return _onRequest();
+      if (waiting == null) unawaited(openPlayer(context, request));
+    });
+    _finder.addListener(() => _find(target));
+  }
+
+  /// The player was closed: from now on nothing starts by itself.
+  void _onRequest() {
+    if (!(_request?.closed ?? false)) return;
+    _request!.removeListener(_onRequest);
+    _request = null;
+    _playing = false;
+    if (!mounted) return;
+    // Show the new positions on the rows.
+    setState(() {});
+    _prepare();
+  }
+
+  static int _indexOf(List<SourceEpisode> list, PlayTarget target) {
+    final i = target.number == null
+        ? -1
+        : list.indexWhere((e) => e.number == target.number);
+    return i >= 0 ? i : list.indexWhere((e) => e.url == target.url);
+  }
+
+  /// Tells the waiting player how the search for its episode goes.
+  void _find(PlayTarget target) {
+    final request = _request;
+    if (request == null || !request.waiting) return;
+    if (_offline) {
+      final local = _local;
+      final i = local.indexWhere(
+        (d) => target.number == null
+            ? d.episode.url == target.url
+            : d.episode.number == target.number,
+      );
+      if (i >= 0) return request.found(_localList(local, i));
+    }
+    final source = _finder.source;
+    final name = source?.name ?? 'The source';
+    switch (_finder.state) {
+      case FinderState.noSources:
+        request.failed(_notYetText, canRetry: false);
+      case FinderState.searching:
+        request.waitingFor('Looking for it on your sources…');
+      case FinderState.loading:
+        request.waitingFor('Getting the episodes…');
+      case FinderState.noMatch:
+        request.failed(
+          'Your sources don\'t seem to have this show. '
+          'You can choose one yourself on its page.',
+        );
+      case FinderState.failed:
+        final why = _finder.problem ?? 'It didn\'t answer';
+        request.failed(_finder.link == null ? why : '$name: $why');
+      case FinderState.ready:
+        final i = _indexOf(_finder.episodes, target);
+        if (i < 0 || source == null) {
+          final what = request.label.isEmpty ? 'That episode' : request.label;
+          return request.failed('$what isn\'t on $name');
+        }
+        request.found(
+          PlayList(
+            showKey: _showKey,
+            source: source,
+            episodes: _finder.episodes,
+            index: i,
+          ),
+        );
+    }
+  }
+
+  void _lookAgain(PlayTarget target) {
+    final busy =
+        _finder.state == FinderState.searching ||
+        _finder.state == FinderState.loading;
+    // The answer may have come after all.
+    final here =
+        _finder.state == FinderState.ready &&
+        _indexOf(_finder.episodes, target) >= 0;
+    if (busy || here) {
+      _find(target);
+    } else {
+      unawaited(_finder.retry());
+    }
   }
 
   /// Asks for the servers of the episodes you'll most likely play, once the
@@ -124,30 +246,14 @@ class _DetailScreenState extends State<DetailScreen> {
   Timer? _prepareTimer;
   bool _playing = false;
 
+  /// Opens a chapter once it's here.
   void _autoPlay() {
     final target = _target;
     if (target == null) return;
-    if (_offline) {
-      final i = _local.indexWhere(
-        (d) => target.number == null
-            ? d.episode.url == target.url
-            : d.episode.number == target.number,
-      );
-      // Maybe the source has it.
-      if (i < 0) return;
-      _target = null;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _playLocal(context, i);
-      });
-      return;
-    }
     if (_finder.state != FinderState.ready) return;
     _target = null;
     final list = _finder.episodes;
-    var i = target.number == null
-        ? -1
-        : list.indexWhere((e) => e.number == target.number);
-    if (i < 0) i = list.indexWhere((e) => e.url == target.url);
+    final i = _indexOf(list, target);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (i >= 0) {
@@ -163,6 +269,7 @@ class _DetailScreenState extends State<DetailScreen> {
   @override
   void dispose() {
     _prepareTimer?.cancel();
+    _request?.removeListener(_onRequest);
     _finder.dispose();
     super.dispose();
   }
@@ -974,14 +1081,30 @@ class _DetailScreenState extends State<DetailScreen> {
     final source = _finder.source;
     if (source == null) return _notYet(context);
     _playing = true;
-    await (_manga ? openReader : openPlayer)(
-      context,
-      anime: anime,
-      showKey: Library.keyOf(anime),
-      source: source,
-      episodes: _finder.episodes,
-      index: index,
-    );
+    if (_manga) {
+      await openReader(
+        context,
+        anime: anime,
+        showKey: _showKey,
+        source: source,
+        episodes: _finder.episodes,
+        index: index,
+      );
+    } else {
+      await openPlayer(
+        context,
+        PlayRequest.ready(
+          anime,
+          PlayList(
+            showKey: _showKey,
+            source: source,
+            episodes: _finder.episodes,
+            index: index,
+          ),
+          overShowPage: true,
+        ),
+      );
+    }
     _playing = false;
     if (!mounted) return;
     // Show the new positions on the rows.
@@ -996,14 +1119,18 @@ class _DetailScreenState extends State<DetailScreen> {
     if (index >= list.length) return;
     await openPlayer(
       context,
-      anime: anime,
-      showKey: _showKey,
-      source: list[index].source,
-      episodes: [for (final d in list) d.episode],
-      index: index,
+      PlayRequest.ready(anime, _localList(list, index), overShowPage: true),
     );
     if (mounted) setState(() {});
   }
+
+  /// This show's downloads, in the player.
+  PlayList _localList(List<Download> list, int index) => PlayList(
+    showKey: _showKey,
+    source: list[index].source,
+    episodes: [for (final d in list) d.episode],
+    index: index,
+  );
 
   /// Plays the first unwatched episode (the first one when all are watched).
   void _resume(BuildContext context, int watched) {
