@@ -26,16 +26,7 @@
 
 Kyomiru is an Android app for watching anime and reading manga. It ships with no content of its own: you add the extension repositories you want, and Kyomiru finds shows, episodes and chapters through them. Your library, progress and history stay on your phone.
 
-<p align="center">
-  <img src=".github/assets/screens/home.png" alt="Home" width="30%">
-  &nbsp;
-  <img src=".github/assets/screens/show.png" alt="A show's page" width="30%">
-  &nbsp;
-  <img src=".github/assets/screens/settings.png" alt="Settings" width="30%">
-</p>
-<p align="center">
-  <img src=".github/assets/screens/player.png" alt="The player" width="92%">
-</p>
+Want to see it first? Take a look at the [screenshots](screenshots).
 
 ## Features
 
