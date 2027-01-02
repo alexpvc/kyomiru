@@ -10,7 +10,7 @@
   <img alt="Android 7.0+" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
   <img alt="Built with Flutter" src="https://img.shields.io/badge/Flutter-3.50-02569B?style=flat-square&logo=flutter&logoColor=white">
   <img alt="License: GPLv3" src="https://img.shields.io/badge/License-GPLv3-A8545B?style=flat-square">
-  <img alt="Status: preview" src="https://img.shields.io/badge/Status-preview-8C8880?style=flat-square">
+  <img alt="Latest version" src="https://img.shields.io/github/v/release/alexpvc/kyomiru?style=flat-square&label=Version&color=8C8880">
 </p>
 
 <p align="center">
